@@ -1,7 +1,7 @@
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { BreadcrumbSchema } from '@/components/schema/breadcrumbs';
 import OurWorksClient from './client';
-import { works } from '@/configs/works';
+import { getWorks } from '@/lib/works';
 
 const BASE_URL = 'https://silk-print.com.ua';
 
@@ -22,9 +22,11 @@ export default async function OurWorksPage({ params }) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  const tMeta = await getTranslations({ locale, namespace: 'Meta.our-works' });
-  const tPages = await getTranslations({ locale, namespace: 'PagesName' });
-  const tWorks = await getTranslations({ locale, namespace: 'WorksList' });
+  const [tMeta, tPages, worksList] = await Promise.all([
+    getTranslations({ locale, namespace: 'Meta.our-works' }),
+    getTranslations({ locale, namespace: 'PagesName' }),
+    getWorks({ locale }),
+  ]);
 
   const pageUrl = locale === 'uk' ? `${BASE_URL}/our-works/` : `${BASE_URL}/${locale}/our-works/`;
 
@@ -37,11 +39,11 @@ export default async function OurWorksPage({ params }) {
     mainEntity: {
       '@type': 'ImageGallery',
       name: tPages('our-works.short'),
-      associatedMedia: works.map((slug) => ({
+      associatedMedia: worksList.map((work) => ({
         '@type': 'ImageObject',
-        contentUrl: `${BASE_URL}/assets/works/${slug}.webp`,
-        name: tWorks.has(`${slug}.title`) ? tWorks(`${slug}.title`) : slug,
-        description: tWorks.has(`${slug}.alt`) ? tWorks(`${slug}.alt`) : slug,
+        contentUrl: `${BASE_URL}${work.imagePath}`,
+        name: work.title || work.slug,
+        description: work.description || work.alt || work.slug,
       })),
     },
   };
@@ -50,7 +52,7 @@ export default async function OurWorksPage({ params }) {
     <>
       <BreadcrumbSchema segments={['our-works']} />
       <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-      <OurWorksClient />
+      <OurWorksClient works={worksList} />
     </>
   );
 }

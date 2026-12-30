@@ -6,13 +6,11 @@ import styled from 'styled-components';
 import { useTranslations } from 'next-intl';
 import Container from '@/layouts/container';
 import ModalSlider from '@/components/gallery';
-import { works } from '@/configs/works';
 
-export default function OurWorksClient() {
-  const tWorks = useTranslations('WorksList');
+export default function OurWorksClient({ works = [] }) {
   const tPages = useTranslations('PagesName');
 
-  const images = useMemo(() => works.map((slug) => `/assets/works/${slug}.webp`), []);
+  const images = useMemo(() => works.map((work) => work.imagePath), [works]);
 
   const [modal, setModal] = useState({
     isOpen: false,
@@ -44,22 +42,22 @@ export default function OurWorksClient() {
     }));
   }, [images.length]);
 
-  const currentSlug = works[modal.currentIndex];
-  const currentImageTitle = currentSlug && tWorks.has(`${currentSlug}.title`) ? tWorks(`${currentSlug}.title`) : '';
-  const currentImageAlt = currentSlug && tWorks.has(`${currentSlug}.alt`) ? tWorks(`${currentSlug}.alt`) : '';
+  const currentWork = works[modal.currentIndex];
+  const currentImageTitle = currentWork?.title || '';
+  const currentImageAlt = currentWork?.alt || '';
 
   return (
     <PageSection>
       <Container>
         <WorksGrid>
-          {works.map((slug, idx) => {
-            const alt = tWorks.has(`${slug}.alt`) ? tWorks(`${slug}.alt`) : slug;
-            const title = tWorks.has(`${slug}.title`) ? tWorks(`${slug}.title`) : alt;
+          {works.map((work, idx) => {
+            const alt = work.alt || work.slug;
+            const title = work.title || alt;
 
             return (
-              <WorkCard key={slug} type="button" onClick={() => handleOpenModal(idx)} aria-label={alt}>
+              <WorkCard key={work.slug} type="button" onClick={() => handleOpenModal(idx)} aria-label={alt}>
                 <Image
-                  src={`/assets/works/${slug}.webp`}
+                  src={work.imagePath}
                   alt={alt}
                   title={title}
                   fill
