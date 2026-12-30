@@ -13,7 +13,7 @@ const WorksSection = () => {
       <Container>
         <h2>{t('header')}</h2>
         <WorksGallery />
-        <ButtonLink href="works" label={t('link')} />
+        <ButtonLink href="/our-works/" label={t('link')} />
       </Container>
     </StyledWorksSection>
   );

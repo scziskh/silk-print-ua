@@ -8,51 +8,20 @@ import Image from 'next/image';
 import styled from 'styled-components';
 import { usePathname } from 'next/navigation';
 
-const BASE_URL = 'https://silk-print.com.ua';
-
 const Breadcrumbs = () => {
   const tPagesName = useTranslations('PagesName');
   const locale = useLocale();
   const paths = usePathname();
 
-  // Оптимизация: вычисляем пути и JSON-LD только при изменении URL
-  const { pathNames, jsonLd } = useMemo(() => {
+  const pathNames = useMemo(() => {
     const segments = paths.split('/').filter(Boolean);
 
-    // Безопасно убираем локаль (ru/uk) из массива путей
     if (segments.length > 0 && (segments[0] === 'ru' || segments[0] === 'uk')) {
       segments.shift();
     }
 
-    // Формируем элементы для микроразметки JSON-LD
-    const itemListElement = [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: tPagesName(locale), // Название главной страницы ("Главная" / "Головна")
-        item: `${BASE_URL}/${locale}/`,
-      },
-    ];
-
-    segments.forEach((segment, index) => {
-      const urlPath = segments.slice(0, index + 1).join('/');
-      itemListElement.push({
-        '@type': 'ListItem',
-        position: index + 2,
-        name: tPagesName(`${segment}.short`),
-        item: `${BASE_URL}/${locale}/${urlPath}/`, // Учитываем trailingSlash: true
-      });
-    });
-
-    return {
-      pathNames: segments,
-      jsonLd: {
-        '@context': 'https://schema.org',
-        '@type': 'BreadcrumbList',
-        itemListElement,
-      },
-    };
-  }, [paths, locale, tPagesName]);
+    return segments;
+  }, [paths]);
 
   const separator = <Separator aria-hidden="true"> / </Separator>;
 
@@ -99,9 +68,6 @@ const Breadcrumbs = () => {
           })}
         </MapLink>
       </Container>
-
-      {/* Внедрение микроразметки JSON-LD */}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
     </NavBar>
   );
 };

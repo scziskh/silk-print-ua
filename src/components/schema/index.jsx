@@ -1,5 +1,5 @@
 import { reviewsData } from '@/constants/reviews.data';
-import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 
 const address = {
   '@type': 'PostalAddress',
@@ -55,8 +55,8 @@ const review = reviewsData.map((item) => ({
   datePublished: item.date,
 }));
 
-export const LocalBusinessSchema = ({ locale }) => {
-  const t = useTranslations('Schema');
+export const LocalBusinessSchema = async ({ locale }) => {
+  const t = await getTranslations({ locale, namespace: 'Schema' });
 
   const schema = {
     '@context': 'https://schema.org',

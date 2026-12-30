@@ -3,6 +3,7 @@
 import styled from 'styled-components';
 import { Link, routing, usePathname } from '@/i18n/routing';
 import { useLocale } from 'next-intl';
+import { setStoredLocale } from '@/lib/preferences';
 
 const LocaleSwitcher = () => {
   const pathname = usePathname();
@@ -16,7 +17,14 @@ const LocaleSwitcher = () => {
   return (
     <LocaleSwitcherWrapper>
       {routing.locales.map((locale) => (
-        <StyledLink key={locale} href={pathname} locale={locale} $active={currentLocale === locale} aria-label={`Switch language to ${locale}`}>
+        <StyledLink
+          key={locale}
+          href={pathname}
+          locale={locale}
+          $active={currentLocale === locale}
+          aria-label={`Switch language to ${locale}`}
+          onClick={() => setStoredLocale(locale)}
+        >
           {locales[locale]}
         </StyledLink>
       ))}

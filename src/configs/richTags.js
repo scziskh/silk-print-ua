@@ -13,7 +13,27 @@ export const richTags = {
     </Link>
   ),
   linkUV: (chunks) => (
-    <Link href="/services/thermography/">
+    <Link href="/services/uv-varnish/">
+      <strong>{chunks}</strong>
+    </Link>
+  ),
+  linkSilk: (chunks) => (
+    <Link href="/services/silk-screen-printing/">
+      <strong>{chunks}</strong>
+    </Link>
+  ),
+  linkStamping: (chunks) => (
+    <Link href="/services/stamping/">
+      <strong>{chunks}</strong>
+    </Link>
+  ),
+  linkLayering: (chunks) => (
+    <Link href="/services/layering/">
+      <strong>{chunks}</strong>
+    </Link>
+  ),
+  linkDieCutting: (chunks) => (
+    <Link href="/services/die-cutting/">
       <strong>{chunks}</strong>
     </Link>
   ),

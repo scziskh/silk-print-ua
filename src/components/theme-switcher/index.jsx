@@ -4,49 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import styled from 'styled-components';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-
-const THEME_STORAGE_KEY = 'theme';
-const THEME_EVENT = 'silk-theme-change';
-
-function getThemeSnapshot() {
-  if (typeof window === 'undefined') return 'system';
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') {
-      return stored;
-    }
-  } catch {
-    // ignore storage access errors
-  }
-  return 'system';
-}
-
-function subscribeToTheme(callback) {
-  if (typeof window === 'undefined') return () => {};
-  const handleChange = () => callback();
-  window.addEventListener('storage', handleChange);
-  window.addEventListener(THEME_EVENT, handleChange);
-  return () => {
-    window.removeEventListener('storage', handleChange);
-    window.removeEventListener(THEME_EVENT, handleChange);
-  };
-}
-
-function applyThemePreference(mode) {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, mode);
-  } catch {
-    // ignore storage write errors
-  }
-
-  if (mode === 'system') {
-    delete document.documentElement.dataset.theme;
-  } else {
-    document.documentElement.dataset.theme = mode;
-  }
-
-  window.dispatchEvent(new Event(THEME_EVENT));
-}
+import { getStoredTheme, getThemeServerSnapshot, setStoredTheme, subscribeToTheme } from '@/lib/preferences';
 
 const THEME_OPTIONS = [
   { id: 'system', Icon: Monitor },
@@ -56,7 +14,7 @@ const THEME_OPTIONS = [
 
 const ThemeSwitcher = () => {
   const t = useTranslations('ThemeSwitcher');
-  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, () => 'system');
+  const theme = useSyncExternalStore(subscribeToTheme, getStoredTheme, getThemeServerSnapshot);
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef(null);
 
@@ -86,7 +44,7 @@ const ThemeSwitcher = () => {
   const ActiveIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
 
   const handleSelect = (mode) => {
-    applyThemePreference(mode);
+    setStoredTheme(mode);
     setIsOpen(false);
   };
 

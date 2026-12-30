@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import Image from 'next/image';
 import styled from 'styled-components';
 
 const ModalSlider = ({ isOpen, images, currentIndex, categoryTitle, imageTitle, imageAlt, onClose, onPrev, onNext }) => {
   const containerRef = useRef(null);
+  const wasOpenRef = useRef(false);
   const touchStartX = useRef(0);
   const minSwipeDistance = 50;
 
@@ -24,12 +25,24 @@ const ModalSlider = ({ isOpen, images, currentIndex, categoryTitle, imageTitle, 
     };
   }, [isOpen, onClose, onNext, onPrev]);
 
-  useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.style.transition = 'transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1)';
-      containerRef.current.style.transform = `translateX(-${currentIndex * 100}%)`;
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
     }
-  }, [currentIndex]);
+
+    const el = containerRef.current;
+    if (!el) return;
+
+    if (!wasOpenRef.current) {
+      el.style.transition = 'none';
+      el.style.transform = `translateX(-${currentIndex * 100}%)`;
+      wasOpenRef.current = true;
+    } else {
+      el.style.transition = 'transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1)';
+      el.style.transform = `translateX(-${currentIndex * 100}%)`;
+    }
+  }, [isOpen, currentIndex]);
 
   const handleTouchStart = (e) => {
     touchStartX.current = e.touches[0].clientX;
@@ -48,7 +61,7 @@ const ModalSlider = ({ isOpen, images, currentIndex, categoryTitle, imageTitle, 
     if (Math.abs(delta) > minSwipeDistance) {
       if (delta > 0) onPrev();
       else onNext();
-    } else {
+    } else if (containerRef.current) {
       containerRef.current.style.transition = 'transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1)';
       containerRef.current.style.transform = `translateX(-${currentIndex * 100}%)`;
     }

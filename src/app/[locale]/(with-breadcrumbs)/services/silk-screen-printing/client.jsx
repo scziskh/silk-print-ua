@@ -3,15 +3,13 @@
 import React from 'react';
 import Image from 'next/image';
 import styled from 'styled-components';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import Container from '@/layouts/container';
 import { ServiceFaq } from '@/components/faq';
 import { richTags } from '@/configs/richTags';
 
 export default function SilkScreenClient({ pricingRows }) {
   const t = useTranslations('Services.silk-screen-printing');
-  const tMeta = useTranslations('Meta.silk-screen-printing');
-  const locale = useLocale();
   const tableRows = Array.isArray(pricingRows) && pricingRows.length > 0 ? pricingRows : t.raw('pricing.rows');
 
   const galleryImages = [
@@ -20,30 +18,8 @@ export default function SilkScreenClient({ pricingRows }) {
     { src: '/assets/service/silk_screen_printing-3.webp' },
   ];
 
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: t('hero.title'),
-    image: '/assets/service/silk_screen_printing-1.webp',
-    description: tMeta('description'),
-    brand: {
-      '@type': 'Brand',
-      name: 'Silk Print',
-    },
-    offers: {
-      '@type': 'Offer',
-      url: `https://silk-print.com.ua/${locale !== 'uk' && locale}services/silk-screen-printing/`,
-      priceCurrency: 'UAH',
-      price: '845',
-      priceValidUntil: '2027-12-31',
-      availability: 'https://schema.org/InStock',
-    },
-  };
-
   return (
     <Container>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-
       <PageWrapper>
         <ServiceHeader title={t('hero.title')} price={t('hero.price')} />
         <TextContent>

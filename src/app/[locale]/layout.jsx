@@ -31,6 +31,11 @@ const LocaleLayout = async ({ children, params }) => {
   return (
     <html lang={locale} className={mulish.className} suppressHydrationWarning>
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t;}else{delete document.documentElement.dataset.theme;}}catch(e){}})();`,
+          }}
+        />
         <LocalBusinessSchema locale={locale} />
       </head>
       <body>

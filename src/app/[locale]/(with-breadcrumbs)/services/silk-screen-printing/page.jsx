@@ -1,6 +1,8 @@
 import { getTranslations } from 'next-intl/server';
 import SilkScreenClient from './client';
 import { FaqSchema } from '@/components/faq/schema';
+import { BreadcrumbSchema } from '@/components/schema/breadcrumbs';
+import { ProductSchema } from '@/components/schema/product';
 import FeedbackSection from '@/components/sections/feedback.section';
 import { getFirstOfMonthEurRate } from '@/lib/currency';
 import { buildTieredPricingRows, getPricingConfig } from '@/lib/pricing';
@@ -39,6 +41,8 @@ export default async function Page() {
 
   return (
     <>
+      <BreadcrumbSchema segments={['services', 'silk-screen-printing']} />
+      <ProductSchema serviceKey="silk-screen-printing" image="/assets/service/silk_screen_printing-1.webp" price="845" />
       <FaqSchema namespace="Services.silk-screen-printing.faq" />
       <SilkScreenClient pricingRows={pricingRows} />
       <FeedbackSection />

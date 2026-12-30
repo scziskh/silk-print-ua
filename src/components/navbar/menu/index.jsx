@@ -49,7 +49,7 @@ const burgerStyles = css`
   position: absolute;
   width: 28px;
   height: 2px;
-  background: var(--contrastGrad);
+  background: var(--contrastColor);
   transition-duration: var(--transitionDuration);
 `;
 
