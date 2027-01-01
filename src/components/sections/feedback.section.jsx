@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import styled from 'styled-components';
 import Input from '../form-elements/input';
@@ -10,7 +11,7 @@ import PhoneNumberInput from '../form-elements/phoneNumber.input';
 import FileInput from '../form-elements/file.input';
 import Button from '../form-elements/button';
 
-const FeedbackSection = (props) => {
+const FeedbackSection = ({ id, prefilledMessage }) => {
   const t = useTranslations('Feedback');
 
   const onSubmit = (data) => {
@@ -18,8 +19,14 @@ const FeedbackSection = (props) => {
   };
   const methods = useForm();
 
+  useEffect(() => {
+    if (prefilledMessage) {
+      methods.setValue('text', prefilledMessage, { shouldDirty: true });
+    }
+  }, [prefilledMessage, methods]);
+
   return (
-    <StyledFeedbackSection>
+    <StyledFeedbackSection id={id}>
       <Container>
         <h2>{t('h2')}</h2>
         <FormProvider {...methods}>

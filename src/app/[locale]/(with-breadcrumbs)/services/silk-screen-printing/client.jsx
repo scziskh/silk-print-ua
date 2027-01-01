@@ -13,7 +13,7 @@ export default function SilkScreenClient({ pricingRows }) {
   const tableRows = Array.isArray(pricingRows) && pricingRows.length > 0 ? pricingRows : t.raw('pricing.rows');
 
   const galleryImages = [
-    { src: '/assets/service/silk_screen_printing-1.webp' },
+    { src: '/assets/services/vizitki-pantonami.webp' },
     { src: '/assets/service/silk_screen_printing-2.webp' },
     { src: '/assets/service/silk_screen_printing-3.webp' },
   ];

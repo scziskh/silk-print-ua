@@ -42,7 +42,7 @@ export default async function Page() {
   return (
     <>
       <BreadcrumbSchema segments={['services', 'silk-screen-printing']} />
-      <ProductSchema serviceKey="silk-screen-printing" image="/assets/service/silk_screen_printing-1.webp" price="845" />
+      <ProductSchema serviceKey="silk-screen-printing" image="/assets/services/vizitki-pantonami.webp" price="845" />
       <FaqSchema namespace="Services.silk-screen-printing.faq" />
       <SilkScreenClient pricingRows={pricingRows} />
       <FeedbackSection />

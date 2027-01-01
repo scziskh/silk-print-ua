@@ -29,6 +29,7 @@
   --modalNavBg: #ffffff;
   --modalFooterColor: #333333;
   --loaderBg: rgba(255, 255, 255, 0.9);
+  --paperBgImage: url('/assets/paper.webp');
   --paperImgOpacity: 0.8;
   --paperImgFilter: none;
   --paperScrim: transparent;
@@ -120,9 +121,10 @@
     --modalNavBg: var(--surfaceElevated);
     --modalFooterColor: var(--mainColor);
     --loaderBg: rgba(14, 16, 21, 0.9);
-    --paperImgOpacity: 0.24;
-    --paperImgFilter: brightness(0.75) contrast(1.1);
-    --paperScrim: linear-gradient(90deg, rgba(14, 16, 21, 0.92) 0%, rgba(14, 16, 21, 0.72) 60%, rgba(14, 16, 21, 0.35) 100%);
+    --paperBgImage: url('/assets/paper-dark.webp');
+    --paperImgOpacity: 0.95;
+    --paperImgFilter: none;
+    --paperScrim: linear-gradient(90deg, rgba(21, 24, 33, 0.85) 0%, rgba(21, 24, 33, 0.45) 45%, rgba(21, 24, 33, 0) 68%);
     --clientLogoFilter: grayscale(100%) invert(1) contrast(1.35);
     --clientLogoHoverFilter: grayscale(100%) invert(1) contrast(1.35);
     --clientLogoBlend: screen;
@@ -211,9 +213,10 @@
   --modalNavBg: var(--surfaceElevated);
   --modalFooterColor: var(--mainColor);
   --loaderBg: rgba(14, 16, 21, 0.9);
-  --paperImgOpacity: 0.24;
-  --paperImgFilter: brightness(0.75) contrast(1.1);
-  --paperScrim: linear-gradient(90deg, rgba(14, 16, 21, 0.92) 0%, rgba(14, 16, 21, 0.72) 60%, rgba(14, 16, 21, 0.35) 100%);
+  --paperBgImage: url('/assets/paper-dark.webp');
+  --paperImgOpacity: 0.95;
+  --paperImgFilter: none;
+  --paperScrim: linear-gradient(90deg, rgba(21, 24, 33, 0.85) 0%, rgba(21, 24, 33, 0.45) 45%, rgba(21, 24, 33, 0) 68%);
   --clientLogoFilter: grayscale(100%) invert(1) contrast(1.35);
   --clientLogoHoverFilter: grayscale(100%) invert(1) contrast(1.35);
   --clientLogoBlend: screen;

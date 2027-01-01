@@ -45,7 +45,7 @@ const StyledBackground = styled.div`
   right: 0;
   bottom: 0;
   left: 0;
-  background-image: url('/assets/paper.webp');
+  background-image: var(--paperBgImage);
   opacity: var(--paperImgOpacity);
   filter: var(--paperImgFilter);
   background-position: top center;

@@ -98,6 +98,23 @@ function createMockPool() {
   };
 }
 
+function normalizeConnectionString(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.searchParams.has('uselibpqcompat')) {
+      return rawUrl;
+    }
+    const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+    if (sslMode === 'prefer' || sslMode === 'require' || sslMode === 'verify-ca') {
+      parsed.searchParams.set('sslmode', 'verify-full');
+      return parsed.toString();
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 let pool;
 
 if (process.env.DATABASE_URL) {
@@ -105,7 +122,7 @@ if (process.env.DATABASE_URL) {
     pool =
       globalThis.pgPool ??
       new Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: normalizeConnectionString(process.env.DATABASE_URL),
         max: 10,
       });
 
