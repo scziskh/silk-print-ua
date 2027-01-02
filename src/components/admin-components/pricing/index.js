@@ -3,6 +3,9 @@
 import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import styled from 'styled-components';
+import MaterialsPricingTab from './materials-tab';
+
+const PAPER_TAB_KEY = '__papers__';
 
 const OPTION_LABELS = {
   '1_color': '1 цвет',
@@ -377,17 +380,20 @@ const PrimaryButton = styled.button`
 
 /* ==================== COMPONENT ==================== */
 
-export default function PricingAdmin({ products, operations, initialPricing, eurRateInfo }) {
+export default function PricingAdmin({ products, operations, initialPricing, eurRateInfo, initialMaterials = [], materialsSource = 'db' }) {
   const router = useRouter();
   const eurRate = eurRateInfo?.rate || 1;
 
-  const [selectedProduct, setSelectedProduct] = useState(products[0]?.slug || Object.keys(initialPricing)[0] || '');
+  const [selectedProduct, setSelectedProduct] = useState(products[0]?.slug || Object.keys(initialPricing)[0] || PAPER_TAB_KEY);
+  const [paperDirtyCount, setPaperDirtyCount] = useState(0);
   // Храним эталон в EUR (как в БД)
   const [savedPricing, setSavedPricing] = useState(initialPricing);
   // Храним черновики в локальной валюте (строки из input)
   const [drafts, setDrafts] = useState({});
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
+
+  const isPaperTab = selectedProduct === PAPER_TAB_KEY;
 
   const operationNamesMap = useMemo(() => {
     const map = {};
@@ -556,12 +562,18 @@ export default function PricingAdmin({ products, operations, initialPricing, eur
         <Header>
           <TitleBlock>
             <Title>Прайс-лист типографии</Title>
-            <Subtitle>Цены отображаются в гривне, а в базу сохраняются в евро по курсу на 1-е число</Subtitle>
-            <RateBadge $isFallback={eurRateInfo?.isFallback}>
-              {eurRateInfo?.isFallback
-                ? `Не удалось загрузить курс НБУ на ${eurRateInfo?.date} (используется курс ${eurRate})`
-                : `Курс НБУ на ${eurRateInfo?.date}: 1 EUR = ${eurRate} ₴`}
-            </RateBadge>
+            <Subtitle>
+              {isPaperTab
+                ? 'Цены на дизайнерскую бумагу и картон отображаются и сохраняются в гривне (₴) за 100 шт.'
+                : 'Цены отображаются в гривне, а в базу сохраняются в евро по курсу на 1-е число'}
+            </Subtitle>
+            {!isPaperTab && (
+              <RateBadge $isFallback={eurRateInfo?.isFallback}>
+                {eurRateInfo?.isFallback
+                  ? `Не удалось загрузить курс НБУ на ${eurRateInfo?.date} (используется курс ${eurRate})`
+                  : `Курс НБУ на ${eurRateInfo?.date}: 1 EUR = ${eurRate} ₴`}
+              </RateBadge>
+            )}
           </TitleBlock>
 
           <TabsGroup>
@@ -576,21 +588,93 @@ export default function PricingAdmin({ products, operations, initialPricing, eur
                 <TabSlug>({product.slug})</TabSlug>
               </ProductTab>
             ))}
+            <ProductTab type="button" $active={isPaperTab} onClick={() => setSelectedProduct(PAPER_TAB_KEY)}>
+              Бумага
+              <TabSlug>{paperDirtyCount > 0 ? `(₴ · +${paperDirtyCount})` : '(₴)'}</TabSlug>
+            </ProductTab>
           </TabsGroup>
         </Header>
 
-        {statusMessage && <StatusBanner $type={statusMessage.type}>{statusMessage.text}</StatusBanner>}
+        <MaterialsPricingTab
+          initialMaterials={initialMaterials}
+          materialsSource={materialsSource}
+          isActive={isPaperTab}
+          onDirtyCountChange={setPaperDirtyCount}
+        />
 
-        {operationEntries.length === 0 ? (
-          <EmptyState>Для выбранного продукта пока нет цен в базе данных.</EmptyState>
-        ) : (
-          <CardsGrid>
-            {operationEntries.map(([operationSlug, opData]) => {
-              const keys = Object.keys(opData);
-              const firstValue = opData[keys[0]];
-              const isTiered = firstValue !== null && typeof firstValue === 'object';
+        {!isPaperTab && statusMessage && <StatusBanner $type={statusMessage.type}>{statusMessage.text}</StatusBanner>}
 
-              if (!isTiered) {
+        {!isPaperTab &&
+          (operationEntries.length === 0 ? (
+            <EmptyState>Для выбранного продукта пока нет цен в базе данных.</EmptyState>
+          ) : (
+            <CardsGrid>
+              {operationEntries.map(([operationSlug, opData]) => {
+                const keys = Object.keys(opData);
+                const firstValue = opData[keys[0]];
+                const isTiered = firstValue !== null && typeof firstValue === 'object';
+
+                if (!isTiered) {
+                  return (
+                    <Card key={operationSlug}>
+                      <CardHeader>
+                        <div>
+                          <CardTitle>{operationNamesMap[operationSlug] || operationSlug}</CardTitle>
+                          <CardSlug>{operationSlug}</CardSlug>
+                        </div>
+                        <Badge $variant="flat">Параметры</Badge>
+                      </CardHeader>
+
+                      <TableWrapper>
+                        <Table>
+                          <Thead>
+                            <tr>
+                              <Th>Параметр</Th>
+                              <Th>Ключ</Th>
+                              <Th $width="170px" $align="right">
+                                Значение
+                              </Th>
+                            </tr>
+                          </Thead>
+                          <tbody>
+                            {keys.map((optionKey) => {
+                              const origEur = opData[optionKey];
+                              const { displayValue, dirty, monetary, previewEur } = getCellState(
+                                selectedProduct,
+                                operationSlug,
+                                null,
+                                optionKey,
+                                origEur,
+                              );
+
+                              return (
+                                <Tr key={optionKey}>
+                                  <Td $bold>{formatOptionLabel(optionKey)}</Td>
+                                  <MonoTd>{optionKey}</MonoTd>
+                                  <Td>
+                                    <PriceInput
+                                      type="number"
+                                      step="any"
+                                      min="0"
+                                      $dirty={dirty}
+                                      value={displayValue}
+                                      onChange={(e) => handleCellChange(selectedProduct, operationSlug, null, optionKey, e.target.value)}
+                                    />
+                                    {monetary && <EurHint $dirty={dirty}>{previewEur !== null ? `${previewEur} €` : '—'}</EurHint>}
+                                  </Td>
+                                </Tr>
+                              );
+                            })}
+                          </tbody>
+                        </Table>
+                      </TableWrapper>
+                    </Card>
+                  );
+                }
+
+                const sortedQuantities = keys.sort((a, b) => Number(a) - Number(b));
+                const optionColumns = Object.keys(opData[sortedQuantities[0]] || {});
+
                 return (
                   <Card key={operationSlug}>
                     <CardHeader>
@@ -598,46 +682,56 @@ export default function PricingAdmin({ products, operations, initialPricing, eur
                         <CardTitle>{operationNamesMap[operationSlug] || operationSlug}</CardTitle>
                         <CardSlug>{operationSlug}</CardSlug>
                       </div>
-                      <Badge $variant="flat">Параметры</Badge>
+                      <Badge $variant="tiered">Тиражная сетка (₴)</Badge>
                     </CardHeader>
 
                     <TableWrapper>
                       <Table>
                         <Thead>
                           <tr>
-                            <Th>Параметр</Th>
-                            <Th>Ключ</Th>
-                            <Th $width="170px" $align="right">
-                              Значение
-                            </Th>
+                            <Th $width="100px">Тираж</Th>
+                            {optionColumns.map((colKey) => (
+                              <Th key={colKey} $align="right">
+                                <div>{formatOptionLabel(colKey)}</div>
+                                <ThSub>{colKey}</ThSub>
+                              </Th>
+                            ))}
                           </tr>
                         </Thead>
                         <tbody>
-                          {keys.map((optionKey) => {
-                            const origEur = opData[optionKey];
-                            const { displayValue, dirty, monetary, previewEur } = getCellState(
-                              selectedProduct,
-                              operationSlug,
-                              null,
-                              optionKey,
-                              origEur,
-                            );
+                          {sortedQuantities.map((qtyStr) => {
+                            const qtyNum = Number(qtyStr);
+                            const rowOptions = opData[qtyStr] || {};
 
                             return (
-                              <Tr key={optionKey}>
-                                <Td $bold>{formatOptionLabel(optionKey)}</Td>
-                                <MonoTd>{optionKey}</MonoTd>
-                                <Td>
-                                  <PriceInput
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    $dirty={dirty}
-                                    value={displayValue}
-                                    onChange={(e) => handleCellChange(selectedProduct, operationSlug, null, optionKey, e.target.value)}
-                                  />
-                                  {monetary && <EurHint $dirty={dirty}>{previewEur !== null ? `${previewEur} €` : '—'}</EurHint>}
+                              <Tr key={qtyStr}>
+                                <Td $bold $nowrap>
+                                  {qtyStr} шт.
                                 </Td>
+                                {optionColumns.map((optionKey) => {
+                                  const origEur = rowOptions[optionKey];
+                                  const { displayValue, dirty, previewEur } = getCellState(
+                                    selectedProduct,
+                                    operationSlug,
+                                    qtyNum,
+                                    optionKey,
+                                    origEur,
+                                  );
+
+                                  return (
+                                    <Td key={optionKey}>
+                                      <PriceInput
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        $dirty={dirty}
+                                        value={displayValue}
+                                        onChange={(e) => handleCellChange(selectedProduct, operationSlug, qtyNum, optionKey, e.target.value)}
+                                      />
+                                      <EurHint $dirty={dirty}>{previewEur !== null ? `${previewEur} €` : '—'}</EurHint>
+                                    </Td>
+                                  );
+                                })}
                               </Tr>
                             );
                           })}
@@ -646,75 +740,11 @@ export default function PricingAdmin({ products, operations, initialPricing, eur
                     </TableWrapper>
                   </Card>
                 );
-              }
+              })}
+            </CardsGrid>
+          ))}
 
-              const sortedQuantities = keys.sort((a, b) => Number(a) - Number(b));
-              const optionColumns = Object.keys(opData[sortedQuantities[0]] || {});
-
-              return (
-                <Card key={operationSlug}>
-                  <CardHeader>
-                    <div>
-                      <CardTitle>{operationNamesMap[operationSlug] || operationSlug}</CardTitle>
-                      <CardSlug>{operationSlug}</CardSlug>
-                    </div>
-                    <Badge $variant="tiered">Тиражная сетка (₴)</Badge>
-                  </CardHeader>
-
-                  <TableWrapper>
-                    <Table>
-                      <Thead>
-                        <tr>
-                          <Th $width="100px">Тираж</Th>
-                          {optionColumns.map((colKey) => (
-                            <Th key={colKey} $align="right">
-                              <div>{formatOptionLabel(colKey)}</div>
-                              <ThSub>{colKey}</ThSub>
-                            </Th>
-                          ))}
-                        </tr>
-                      </Thead>
-                      <tbody>
-                        {sortedQuantities.map((qtyStr) => {
-                          const qtyNum = Number(qtyStr);
-                          const rowOptions = opData[qtyStr] || {};
-
-                          return (
-                            <Tr key={qtyStr}>
-                              <Td $bold $nowrap>
-                                {qtyStr} шт.
-                              </Td>
-                              {optionColumns.map((optionKey) => {
-                                const origEur = rowOptions[optionKey];
-                                const { displayValue, dirty, previewEur } = getCellState(selectedProduct, operationSlug, qtyNum, optionKey, origEur);
-
-                                return (
-                                  <Td key={optionKey}>
-                                    <PriceInput
-                                      type="number"
-                                      step="0.01"
-                                      min="0"
-                                      $dirty={dirty}
-                                      value={displayValue}
-                                      onChange={(e) => handleCellChange(selectedProduct, operationSlug, qtyNum, optionKey, e.target.value)}
-                                    />
-                                    <EurHint $dirty={dirty}>{previewEur !== null ? `${previewEur} €` : '—'}</EurHint>
-                                  </Td>
-                                );
-                              })}
-                            </Tr>
-                          );
-                        })}
-                      </tbody>
-                    </Table>
-                  </TableWrapper>
-                </Card>
-              );
-            })}
-          </CardsGrid>
-        )}
-
-        {pendingUpdates.length > 0 && (
+        {!isPaperTab && pendingUpdates.length > 0 && (
           <FloatingSaveBar>
             <SaveBarInner>
               <div>

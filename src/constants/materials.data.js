@@ -18,6 +18,13 @@ export const PAPER_TYPE_IMAGES = {
   plastic: null,
 };
 
+export const CENTER_LAYER_MATERIAL_IDS = ['creative-board-270', 'creative-board-350', 'sirio-color-290'];
+
+export const isAllowedCenterLayerMaterial = (material) => {
+  if (!material) return false;
+  return CENTER_LAYER_MATERIAL_IDS.includes(material.id);
+};
+
 export const FALLBACK_MATERIALS = [
   {
     id: 'blackgold-340',

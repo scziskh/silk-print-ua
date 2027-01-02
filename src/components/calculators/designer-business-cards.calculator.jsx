@@ -5,7 +5,7 @@ import styled, { css } from 'styled-components';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw, Zap, ZoomIn } from 'lucide-react';
 import ModalSlider from '@/components/gallery';
-import { PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
+import { isAllowedCenterLayerMaterial, PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
 import { calculateProductionSchedule } from '@/constants/production-times.config';
 import { ORDER_DRAFT_STORAGE_KEY } from '@/constants/order-draft';
 import { useRouter } from '@/i18n/routing';
@@ -60,8 +60,10 @@ const clampInt = (value, min, max, fallback) => {
   return Math.max(min, Math.min(max, Math.round(num)));
 };
 
-const resolveLayer = (layer, allMaterials) => {
-  const filtered = allMaterials.filter((m) => m.paperType === layer.paperType);
+const resolveLayer = (layer, allMaterials, isCenterLayerOfThree = false) => {
+  const filtered = isCenterLayerOfThree
+    ? allMaterials.filter(isAllowedCenterLayerMaterial)
+    : allMaterials.filter((m) => m.paperType === layer.paperType);
   const material = filtered.find((m) => m.id === layer.materialId) || filtered[0] || null;
   const colors = material?.colors || [];
   const color = colors.find((c) => c.id === layer.colorId) || colors[0] || null;
@@ -455,27 +457,30 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
 
       <LayerLayout>
         <LayerControls>
-          <FieldBlock>
-            <FieldLabel>{t('fields.paperType')}</FieldLabel>
-            <OptionGroup>
-              {PAPER_TYPES.map((pt) => {
-                const disabled = isPaperTypeDisabled(pt.id);
-                return (
-                  <ChoiceButton
-                    key={`${idPrefix}-${pt.id}`}
-                    type="button"
-                    disabled={disabled}
-                    $active={layer.paperType === pt.id}
-                    onClick={() => onUpdate({ paperType: pt.id, materialId: '', colorId: '' })}
-                  >
-                    {t(`paperTypes.${pt.labelKey}`)}
-                  </ChoiceButton>
-                );
-              })}
-            </OptionGroup>
-            {isCenterLayerOfThree && <RestrictionHint>{t('hints.centerLayerSmoothOnly')}</RestrictionHint>}
-            {!isCenterLayerOfThree && isPlasticBlocked && <RestrictionHint>{t('hints.plasticSingleLayerOnly')}</RestrictionHint>}
-          </FieldBlock>
+          {isCenterLayerOfThree ? (
+            <RestrictionHint>{t('hints.centerLayerSmoothOnly')}</RestrictionHint>
+          ) : (
+            <FieldBlock>
+              <FieldLabel>{t('fields.paperType')}</FieldLabel>
+              <OptionGroup>
+                {PAPER_TYPES.map((pt) => {
+                  const disabled = isPaperTypeDisabled(pt.id);
+                  return (
+                    <ChoiceButton
+                      key={`${idPrefix}-${pt.id}`}
+                      type="button"
+                      disabled={disabled}
+                      $active={layer.paperType === pt.id}
+                      onClick={() => onUpdate({ paperType: pt.id, materialId: '', colorId: '' })}
+                    >
+                      {t(`paperTypes.${pt.labelKey}`)}
+                    </ChoiceButton>
+                  );
+                })}
+              </OptionGroup>
+              {isPlasticBlocked && <RestrictionHint>{t('hints.plasticSingleLayerOnly')}</RestrictionHint>}
+            </FieldBlock>
+          )}
 
           <TwoColGrid>
             <FieldBlock>
@@ -523,7 +528,13 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
           )}
         </LayerControls>
 
-        <PaperPreview paperType={layer.paperType} material={material} color={color} label={t('fields.paperPreview')} onOpenGallery={onOpenGallery} />
+        <PaperPreview
+          paperType={material?.paperType || layer.paperType}
+          material={material}
+          color={color}
+          label={t('fields.paperPreview')}
+          onOpenGallery={onOpenGallery}
+        />
       </LayerLayout>
     </LayerBlock>
   );
@@ -650,14 +661,18 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
 
   const activeLayers = useMemo(() => form.layers.slice(0, layerCount), [form.layers, layerCount]);
 
-  const resolvedLayers = useMemo(() => activeLayers.map((layer) => resolveLayer(layer, allMaterials)), [activeLayers, allMaterials]);
+  const resolvedLayers = useMemo(
+    () => activeLayers.map((layer, idx) => resolveLayer(layer, allMaterials, layerCount === 3 && idx === 1)),
+    [activeLayers, allMaterials, layerCount],
+  );
 
   const constraints = useMemo(() => {
     const isSingleLayer = layerCount === 1;
-    const hasPlastic = activeLayers.some((l) => l.paperType === 'plastic');
-    const hasVelvet = activeLayers.some((l) => l.paperType === 'velvet');
-    const outerLayers = layerCount === 3 ? [activeLayers[0], activeLayers[2]] : activeLayers;
-    const softTouchOuterCount = outerLayers.filter((l) => l.paperType === 'soft_touch').length;
+    const effectiveTypes = activeLayers.map((l, idx) => resolvedLayers[idx]?.material?.paperType || l.paperType);
+    const hasPlastic = effectiveTypes.some((type) => type === 'plastic');
+    const hasVelvet = effectiveTypes.some((type) => type === 'velvet');
+    const outerTypes = layerCount === 3 ? [effectiveTypes[0], effectiveTypes[2]] : effectiveTypes;
+    const softTouchOuterCount = outerTypes.filter((type) => type === 'soft_touch').length;
     const isUvAllowed = !hasPlastic && softTouchOuterCount > 0;
     const isUvTwoSidesAllowed = !hasPlastic && (isSingleLayer ? softTouchOuterCount === 1 : softTouchOuterCount === 2);
     const isFoilAllowed = !hasPlastic;
@@ -725,8 +740,8 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
     setForm((prev) => {
       const nextCount = nextLayering === '3_layers' ? 3 : nextLayering === '2_layers' ? 2 : 1;
       const nextLayers = prev.layers.map((layer, idx) => {
-        if (nextCount === 3 && idx === 1 && layer.paperType !== 'smooth') {
-          return makeDefaultLayer('smooth');
+        if (nextCount === 3 && idx === 1) {
+          return { paperType: 'smooth', materialId: 'creative-board-270', colorId: '' };
         }
         if (nextCount > 1 && layer.paperType === 'plastic') {
           return makeDefaultLayer('soft_touch');
@@ -746,7 +761,7 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
     setForm((prev) => {
       const nextCount = prev.layering === '3_layers' ? 3 : prev.layering === '2_layers' ? 2 : 1;
       if (patch.paperType) {
-        if (nextCount === 3 && index === 1 && patch.paperType !== 'smooth') {
+        if (nextCount === 3 && index === 1) {
           return prev;
         }
         if (nextCount > 1 && patch.paperType === 'plastic') {
@@ -768,7 +783,7 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
     const materialRows = resolvedLayers.map((resolved, idx) => {
       const layer = effectiveForm.layers[idx];
       const prefix = layerCount > 1 ? t('fields.layerLabel', { num: idx + 1 }) : t('fields.material');
-      const paperTypeName = t(`paperTypes.${layer.paperType}`);
+      const paperTypeName = t(`paperTypes.${resolved.material?.paperType || layer.paperType}`);
       const materialName = resolved.material?.name || t('states.notSelected');
       const colorName = resolved.color?.name ? `, ${resolved.color.name}` : '';
       return {

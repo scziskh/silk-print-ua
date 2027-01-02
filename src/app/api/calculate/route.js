@@ -1,38 +1,10 @@
 import { NextResponse } from 'next/server';
-import { pool } from '@/lib/db';
-import { FALLBACK_MATERIALS } from '@/constants/materials.data';
+import { isAllowedCenterLayerMaterial } from '@/constants/materials.data';
 import { getFirstOfMonthEurRate } from '@/lib/currency';
+import { loadMaterials } from '@/lib/materials';
 import { calculateBusinessCardsOrderPrice, getKyivShippingPriceUah, getPricingConfig } from '@/lib/pricing';
 
 export const dynamic = 'force-dynamic';
-
-const GET_BUSINESS_CARD_MATERIALS_SQL = `
-  SELECT
-    m.id,
-    m.slug,
-    m.name,
-    m.paper_type,
-    m.suitable_for,
-    COALESCE(
-      json_agg(
-        json_build_object(
-          'id', c.slug,
-          'name', c.name,
-          'hex', c.hex,
-          'price', c.price,
-          'image', c.image
-        )
-        ORDER BY c.sort_order ASC, c.id ASC
-      ) FILTER (WHERE c.id IS NOT NULL),
-      '[]'::json
-    ) AS colors
-  FROM materials m
-  LEFT JOIN material_colors c ON c.material_id = m.id
-  WHERE m.is_active = TRUE
-    AND ($1::text IS NULL OR $1 = ANY(m.suitable_for))
-  GROUP BY m.id, m.slug, m.name, m.paper_type, m.suitable_for
-  ORDER BY m.sort_order ASC, m.id ASC;
-`;
 
 const ALLOWED_FORMATS = new Set(['85x55', '90x50']);
 const ALLOWED_LAYERING = new Set(['none', '2_layers', '3_layers']);
@@ -61,35 +33,8 @@ function normalizeString(value, maxLen = 120) {
   return value.trim().slice(0, maxLen);
 }
 
-function getFallbackBusinessCardMaterials() {
-  return FALLBACK_MATERIALS.filter((item) => Array.isArray(item.suitableFor) && item.suitableFor.includes('business-cards'));
-}
-
 async function loadAuthoritativeMaterials() {
-  if (!process.env.DATABASE_URL) {
-    return { materials: getFallbackBusinessCardMaterials(), source: 'fallback' };
-  }
-
-  try {
-    const { rows } = await pool.query(GET_BUSINESS_CARD_MATERIALS_SQL, ['business-cards']);
-    if (!rows || rows.length === 0) {
-      return { materials: getFallbackBusinessCardMaterials(), source: 'fallback' };
-    }
-
-    return {
-      source: 'db',
-      materials: rows.map((row) => ({
-        id: row.slug || String(row.id),
-        paperType: row.paper_type,
-        name: row.name,
-        suitableFor: Array.isArray(row.suitable_for) ? row.suitable_for : [],
-        colors: Array.isArray(row.colors) ? row.colors : [],
-      })),
-    };
-  } catch (error) {
-    console.warn('[Calculate] Не удалось загрузить материалы из БД — используется fallback:', error?.message || error);
-    return { materials: getFallbackBusinessCardMaterials(), source: 'fallback' };
-  }
+  return loadMaterials({ product: 'business-cards' });
 }
 
 function resolveAuthoritativeLayers(rawLayers, layerCount, allMaterials) {
@@ -100,9 +45,9 @@ function resolveAuthoritativeLayers(rawLayers, layerCount, allMaterials) {
     const raw = inputLayers[i] && typeof inputLayers[i] === 'object' ? inputLayers[i] : {};
     const requestedType = normalizeString(raw.paperType, 40) || 'soft_touch';
     const isCenterOfThree = layerCount === 3 && i === 1;
-    const safeType = isCenterOfThree ? 'smooth' : layerCount > 1 && requestedType === 'plastic' ? 'soft_touch' : requestedType;
+    const safeType = layerCount > 1 && requestedType === 'plastic' ? 'soft_touch' : requestedType;
 
-    const filtered = allMaterials.filter((m) => m.paperType === safeType);
+    const filtered = isCenterOfThree ? allMaterials.filter(isAllowedCenterLayerMaterial) : allMaterials.filter((m) => m.paperType === safeType);
     const poolForLayer = filtered.length > 0 ? filtered : allMaterials;
     const requestedMaterialId = normalizeString(raw.materialId, 120);
     const requestedColorId = normalizeString(raw.colorId, 120);

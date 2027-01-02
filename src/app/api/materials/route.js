@@ -1,110 +1,90 @@
 import { NextResponse } from 'next/server';
-import { pool } from '@/lib/db';
-import { FALLBACK_MATERIALS, PAPER_TYPES } from '@/constants/materials.data';
+import { PAPER_TYPES } from '@/constants/materials.data';
+import { loadMaterials, updateMaterialColorPrices } from '@/lib/materials';
 
 export const dynamic = 'force-dynamic';
 
-const GET_MATERIALS_SQL = `
-  SELECT
-    m.id,
-    m.slug,
-    m.name,
-    m.paper_type,
-    m.suitable_for,
-    COALESCE(
-      json_agg(
-        json_build_object(
-          'id', c.slug,
-          'name', c.name,
-          'hex', c.hex,
-          'price', c.price,
-          'image', c.image
-        )
-        ORDER BY c.sort_order ASC, c.id ASC
-      ) FILTER (WHERE c.id IS NOT NULL),
-      '[]'::json
-    ) AS colors
-  FROM materials m
-  LEFT JOIN material_colors c ON c.material_id = m.id
-  WHERE m.is_active = TRUE
-    AND ($1::text IS NULL OR m.paper_type = $1)
-    AND ($2::text IS NULL OR $2 = ANY(m.suitable_for))
-  GROUP BY m.id, m.slug, m.name, m.paper_type, m.suitable_for
-  ORDER BY m.sort_order ASC, m.id ASC;
-`;
+const MAX_UPDATES_PER_REQUEST = 500;
 
-function getFallbackFiltered(paperType, product) {
-  return FALLBACK_MATERIALS.filter((item) => {
-    if (paperType && item.paperType !== paperType) return false;
-    if (product && (!Array.isArray(item.suitableFor) || !item.suitableFor.includes(product))) return false;
-    return true;
-  });
+function normalizeSlug(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, 120);
 }
 
 export async function GET(request) {
   const paperType = request.nextUrl.searchParams.get('paperType') || null;
   const product = request.nextUrl.searchParams.get('product') || null;
 
-  if (!process.env.DATABASE_URL) {
-    return NextResponse.json(
-      {
-        paperTypes: PAPER_TYPES,
-        materials: getFallbackFiltered(paperType, product),
-        source: 'fallback',
-      },
-      { status: 200 },
-    );
+  const { materials, source } = await loadMaterials({ paperType, product });
+
+  return NextResponse.json(
+    {
+      paperTypes: PAPER_TYPES,
+      materials,
+      source,
+    },
+    { status: 200 },
+  );
+}
+
+export async function PATCH(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Некорректный формат JSON' }, { status: 400 });
+  }
+
+  if (!body || typeof body !== 'object') {
+    return NextResponse.json({ error: 'Некорректные данные запроса' }, { status: 400 });
+  }
+
+  const rawUpdates = Array.isArray(body.updates) ? body.updates : [body];
+
+  if (rawUpdates.length === 0) {
+    return NextResponse.json({ error: 'Список изменений пуст' }, { status: 400 });
+  }
+
+  if (rawUpdates.length > MAX_UPDATES_PER_REQUEST) {
+    return NextResponse.json({ error: `Слишком много изменений за один запрос (макс. ${MAX_UPDATES_PER_REQUEST})` }, { status: 400 });
+  }
+
+  const sanitizedUpdates = [];
+
+  for (const item of rawUpdates) {
+    if (!item || typeof item !== 'object') {
+      return NextResponse.json({ error: 'Некорректный элемент в списке изменений' }, { status: 400 });
+    }
+
+    const materialSlug = normalizeSlug(item.materialSlug);
+    const colorSlug = normalizeSlug(item.colorSlug);
+    const rawPrice = item.price;
+    const numericPrice = Number(rawPrice);
+
+    if (
+      !materialSlug ||
+      !colorSlug ||
+      rawPrice === '' ||
+      rawPrice === null ||
+      rawPrice === undefined ||
+      !Number.isFinite(numericPrice) ||
+      numericPrice < 0
+    ) {
+      return NextResponse.json({ error: `Некорректная цена для ${materialSlug || '?'} -> ${colorSlug || '?'}` }, { status: 400 });
+    }
+
+    sanitizedUpdates.push({
+      materialSlug,
+      colorSlug,
+      price: Math.round(numericPrice * 100) / 100,
+    });
   }
 
   try {
-    const { rows } = await pool.query(GET_MATERIALS_SQL, [paperType, product]);
-    if (!rows || rows.length === 0) {
-      return NextResponse.json(
-        {
-          paperTypes: PAPER_TYPES,
-          materials: getFallbackFiltered(paperType, product),
-          source: 'fallback',
-        },
-        { status: 200 },
-      );
-    }
-
-    const materials = rows.map((row) => ({
-      id: row.slug || String(row.id),
-      paperType: row.paper_type,
-      name: row.name,
-      suitableFor: Array.isArray(row.suitable_for) ? row.suitable_for : [],
-      colors: Array.isArray(row.colors) ? row.colors : [],
-    }));
-
-    return NextResponse.json(
-      {
-        paperTypes: PAPER_TYPES,
-        materials,
-        source: 'db',
-      },
-      { status: 200 },
-    );
+    const { updatedCount, source } = await updateMaterialColorPrices(sanitizedUpdates);
+    return NextResponse.json({ success: true, updatedCount, source }, { status: 200 });
   } catch (error) {
-    if (error?.code === '42P01') {
-      console.warn('[Silk Print] Таблица materials ещё не создана — используются локальные данные.');
-      return NextResponse.json(
-        {
-          paperTypes: PAPER_TYPES,
-          materials: getFallbackFiltered(paperType, product),
-          source: 'fallback',
-        },
-        { status: 200 },
-      );
-    }
-    console.error('Ошибка при получении материалов:', error);
-    return NextResponse.json(
-      {
-        paperTypes: PAPER_TYPES,
-        materials: getFallbackFiltered(paperType, product),
-        source: 'fallback',
-      },
-      { status: 200 },
-    );
+    console.error('Ошибка при обновлении цен на бумагу:', error);
+    return NextResponse.json({ error: 'Не удалось сохранить цены на бумагу' }, { status: 500 });
   }
 }
