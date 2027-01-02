@@ -382,8 +382,11 @@ export function calculateBusinessCardsOrderPrice({ form, resolvedLayers, pricing
 
   // 3. Каширование (цена за 100 шт. * (quantity / 100) * eurRate * 1.36)
   if (form?.layering === '2_layers' || form?.layering === '3_layers') {
-    const optKey = form.layering === '3_layers' ? '2_layers' : '1_layer';
-    const layerEur = Number(bc?.layering?.[tierQtyKey]?.[optKey]);
+    const optKey = form.layering;
+    const layerTier = bc?.layering?.[tierQtyKey];
+    const rawLayerValue = layerTier?.[optKey] ?? layerTier?.[optKey.replace('_', ' ')];
+    const hasLayerValue = rawLayerValue !== undefined && rawLayerValue !== null && rawLayerValue !== '';
+    const layerEur = hasLayerValue ? Number(rawLayerValue) : NaN;
     if (Number.isFinite(layerEur)) {
       breakdown.push({
         key: 'layering',

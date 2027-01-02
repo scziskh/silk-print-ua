@@ -54,44 +54,44 @@
     },
     "layering": {
       "100": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "200": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "300": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "400": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "500": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "600": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "700": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "800": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "900": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       },
       "1000": {
-        "1_layer": 0.2,
-        "2_layers": 0.25
+        "2_layers": 0.2,
+        "3_layers": 0.25
       }
     },
     "foil-stamping": {
