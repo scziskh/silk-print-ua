@@ -288,7 +288,7 @@ export function calculateSilkScreenSideEur(tier, colorCount) {
   return twoColors + (count - 2) * nextColor;
 }
 
-export function calculateClicheSinglePrice({ cliche, widthCm, heightCm, eurRate, shippingUah }) {
+export function calculateClicheSinglePrice({ cliche, widthCm, heightCm, eurRate, shippingUah, areaMultiplier = 1 }) {
   if (!cliche || !Number.isFinite(eurRate) || eurRate <= 0) {
     return { priceUah: null, missingKeys: ['cliche'] };
   }
@@ -315,8 +315,8 @@ export function calculateClicheSinglePrice({ cliche, widthCm, heightCm, eurRate,
   const safePrep = Number.isFinite(preparationEur) ? preparationEur : 0;
   const safeShipping = Number.isFinite(shippingUah) ? shippingUah : DEFAULT_CLICHE_SHIPPING_UAH;
 
-  // (cliche[price] * (width + 2) * (height + 2) * coefficient + cliche[preparation]) * eurRate + shippingUah
-  const rawUah = (priceEur * (safeW + 2) * (safeH + 2) * coefficient + safePrep) * eurRate + safeShipping;
+  // (cliche[price] * areaMultiplier * (width + 2) * (height + 2) * coefficient + cliche[preparation]) * eurRate + shippingUah
+  const rawUah = (priceEur * areaMultiplier * (safeW + 2) * (safeH + 2) * coefficient + safePrep) * eurRate + safeShipping;
   const calculatedUah = Math.ceil(rawUah);
   const finalPriceUah = Number.isFinite(minPrice) && calculatedUah < minPrice ? Math.ceil(minPrice) : calculatedUah;
 
@@ -467,6 +467,7 @@ export function calculateBusinessCardsOrderPrice({ form, resolvedLayers, pricing
       heightCm: form.embossingHeight,
       eurRate,
       shippingUah,
+      areaMultiplier: 2,
     });
     clicheRes.missingKeys.forEach(pushMissing);
     if (clicheRes.priceUah !== null) {
