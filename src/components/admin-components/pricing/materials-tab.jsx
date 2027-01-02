@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import styled from 'styled-components';
-import { PAPER_TYPES } from '@/constants/materials.data';
+import { PAPER_PRICE_MULTIPLIER, PAPER_TYPES } from '@/constants/materials.data';
 
 const PAPER_TYPE_LABELS = {
   smooth: 'Гладкая',
@@ -28,6 +28,20 @@ function getSafeSwatchColor(hex) {
 function formatPriceNumber(value) {
   const num = Number(value);
   return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
+}
+
+function formatMarkupPrice(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.ceil(num * PAPER_PRICE_MULTIPLIER);
+}
+
+function formatKindsLabel(count) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} вид`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} вида`;
+  return `${count} видов`;
 }
 
 const TabPanel = styled.div`
@@ -114,9 +128,37 @@ const ClearSearchButton = styled.button`
   }
 `;
 
+const ToolbarRight = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+`;
+
 const StatsText = styled.div`
   font-size: 13px;
   color: var(--adminMuted);
+`;
+
+const CollapseControls = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const InlineActionButton = styled.button`
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--adminTabBorder);
+  background-color: var(--adminSecondaryBtnBg);
+  color: var(--adminSecondaryBtnText);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--adminSecondaryBtnHoverBg);
+  }
 `;
 
 const FiltersGroup = styled.div`
@@ -157,45 +199,70 @@ const EmptyState = styled.div`
   font-size: 15px;
 `;
 
-const CardsGrid = styled.div`
-  display: grid;
-  grid-template-columns: 1fr;
+const TypeGroupsList = styled.div`
+  display: flex;
+  flex-direction: column;
   gap: 24px;
-  align-items: start;
-
-  @media (min-width: 1024px) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 `;
 
-const Card = styled.section`
+const TypeGroupSection = styled.section`
   background-color: var(--adminCardBg);
   border: 1px solid var(--adminBorder);
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
   overflow: hidden;
 `;
 
-const CardHeader = styled.div`
+const TypeGroupHeader = styled.button`
+  width: 100%;
   padding: 16px 20px;
   background-color: var(--adminCardHeaderBg);
-  border-bottom: 1px solid var(--adminBorder);
+  border: none;
+  border-bottom: ${({ $expanded }) => ($expanded ? '1px solid var(--adminBorder)' : 'none')};
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--adminText);
+
+  &:hover {
+    background-color: var(--adminRowHover);
+  }
 `;
 
-const CardTitle = styled.h2`
+const TypeHeaderLeft = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+`;
+
+const Chevron = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background-color: var(--adminBadgeBg);
+  color: var(--adminBadgeText);
+  font-size: 12px;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+  transform: ${({ $expanded }) => ($expanded ? 'rotate(90deg)' : 'rotate(0deg)')};
+`;
+
+const TypeTitle = styled.h2`
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--adminText);
 `;
 
-const CardSlug = styled.span`
-  display: block;
-  margin-top: 2px;
+const TypeSlug = styled.span`
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   color: var(--adminMuted);
@@ -203,6 +270,7 @@ const CardSlug = styled.span`
 
 const BadgesRow = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
@@ -214,8 +282,87 @@ const Badge = styled.span`
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  background-color: ${({ $variant }) => ($variant === 'flat' ? 'var(--adminFlatBadgeBg)' : 'var(--adminBadgeBg)')};
-  color: ${({ $variant }) => ($variant === 'flat' ? 'var(--adminFlatBadgeText)' : 'var(--adminBadgeText)')};
+  background-color: ${({ $variant }) =>
+    $variant === 'dirty' ? 'var(--adminInputDirtyBg)' : $variant === 'flat' ? 'var(--adminFlatBadgeBg)' : 'var(--adminBadgeBg)'};
+  color: ${({ $variant }) =>
+    $variant === 'dirty' ? 'var(--adminInputDirtyText)' : $variant === 'flat' ? 'var(--adminFlatBadgeText)' : 'var(--adminBadgeText)'};
+  border: ${({ $variant }) => ($variant === 'dirty' ? '1px solid var(--adminInputDirtyBorder)' : 'none')};
+`;
+
+const SubgroupsBody = styled.div`
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-left: 3px solid var(--adminBorder);
+  margin-left: 16px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+
+  @media (max-width: 640px) {
+    margin-left: 8px;
+    padding: 12px;
+  }
+`;
+
+const MaterialSubgroup = styled.div`
+  border: 1px solid var(--adminBorder);
+  border-radius: 10px;
+  background-color: var(--adminBg);
+  overflow: hidden;
+`;
+
+const MaterialHeader = styled.button`
+  width: 100%;
+  padding: 12px 16px;
+  border: none;
+  border-bottom: ${({ $expanded }) => ($expanded ? '1px solid var(--adminBorder)' : 'none')};
+  background-color: var(--adminTheadBg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--adminText);
+
+  &:hover {
+    background-color: var(--adminRowHover);
+  }
+`;
+
+const MaterialHeaderLeft = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+`;
+
+const SubChevron = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 11px;
+  color: var(--adminMuted);
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+  transform: ${({ $expanded }) => ($expanded ? 'rotate(90deg)' : 'rotate(0deg)')};
+`;
+
+const MaterialTitle = styled.h3`
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--adminText);
+`;
+
+const MaterialSlug = styled.span`
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--adminMuted);
 `;
 
 const TableWrapper = styled.div`
@@ -228,6 +375,7 @@ const Table = styled.table`
   border-collapse: collapse;
   font-size: 14px;
   text-align: left;
+  background-color: var(--adminCardBg);
 `;
 
 const Thead = styled.thead`
@@ -237,7 +385,8 @@ const Thead = styled.thead`
 `;
 
 const Th = styled.th`
-  padding: 10px 16px;
+  padding: 9px 16px;
+  font-size: 12px;
   font-weight: 500;
   text-align: ${({ $align }) => $align || 'left'};
   width: ${({ $width }) => $width || 'auto'};
@@ -265,7 +414,7 @@ const ColorCell = styled.div`
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 160px;
+  min-width: 180px;
 `;
 
 const SwatchDot = styled.span`
@@ -302,7 +451,7 @@ const PriceInputWrapper = styled.div`
 `;
 
 const PriceInput = styled.input`
-  width: 112px;
+  width: 116px;
   padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid ${({ $dirty }) => ($dirty ? 'var(--adminInputDirtyBorder)' : 'var(--adminInputBorder)')};
@@ -327,6 +476,14 @@ const CurrencySymbol = styled.span`
   font-size: 13px;
   color: var(--adminMuted);
   font-weight: 500;
+`;
+
+const MarkupPriceValue = styled.div`
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  color: ${({ $dirty }) => ($dirty ? 'var(--adminDirtyAccent)' : 'var(--adminText)')};
 `;
 
 const PriceHint = styled.div`
@@ -425,6 +582,8 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
   const [drafts, setDrafts] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPaperType, setSelectedPaperType] = useState('all');
+  const [collapsedTypes, setCollapsedTypes] = useState({});
+  const [collapsedMaterials, setCollapsedMaterials] = useState({});
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
 
@@ -473,7 +632,9 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
         return acc;
       }
 
-      const materialMatches = (material.name || '').toLowerCase().includes(query) || (material.id || '').toLowerCase().includes(query);
+      const typeLabel = (PAPER_TYPE_LABELS[material.paperType] || material.paperType || '').toLowerCase();
+      const materialMatches =
+        (material.name || '').toLowerCase().includes(query) || (material.id || '').toLowerCase().includes(query) || typeLabel.includes(query);
 
       if (materialMatches) {
         acc.push({ ...material, colors });
@@ -491,6 +652,36 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
       return acc;
     }, []);
   }, [savedMaterials, searchQuery, selectedPaperType]);
+
+  const groupedByType = useMemo(() => {
+    const map = new Map();
+
+    for (const type of PAPER_TYPES) {
+      map.set(type.id, {
+        id: type.id,
+        label: PAPER_TYPE_LABELS[type.id] || type.id,
+        materials: [],
+        colorsCount: 0,
+      });
+    }
+
+    for (const material of filteredMaterials) {
+      const typeId = material.paperType || 'other';
+      if (!map.has(typeId)) {
+        map.set(typeId, {
+          id: typeId,
+          label: PAPER_TYPE_LABELS[typeId] || typeId,
+          materials: [],
+          colorsCount: 0,
+        });
+      }
+      const group = map.get(typeId);
+      group.materials.push(material);
+      group.colorsCount += material.colors.length;
+    }
+
+    return Array.from(map.values()).filter((group) => group.materials.length > 0);
+  }, [filteredMaterials]);
 
   const visibleColorsCount = useMemo(() => filteredMaterials.reduce((sum, material) => sum + material.colors.length, 0), [filteredMaterials]);
 
@@ -518,6 +709,24 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
     return list;
   }, [drafts, originalPricesMap]);
 
+  const dirtyCounts = useMemo(() => {
+    const byMaterial = {};
+    const byType = {};
+    const materialTypeMap = {};
+
+    for (const material of savedMaterials) {
+      materialTypeMap[material.id] = material.paperType || 'other';
+    }
+
+    for (const item of pendingUpdates) {
+      byMaterial[item.materialSlug] = (byMaterial[item.materialSlug] || 0) + 1;
+      const typeId = materialTypeMap[item.materialSlug] || 'other';
+      byType[typeId] = (byType[typeId] || 0) + 1;
+    }
+
+    return { byMaterial, byType };
+  }, [pendingUpdates, savedMaterials]);
+
   useEffect(() => {
     if (typeof onDirtyCountChange === 'function') {
       onDirtyCountChange(pendingUpdates.length);
@@ -525,6 +734,33 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
   }, [pendingUpdates.length, onDirtyCountChange]);
 
   const hasInvalidValues = pendingUpdates.some((item) => !item.isValid);
+  const hasActiveSearch = searchQuery.trim().length > 0;
+
+  function toggleTypeGroup(typeId) {
+    setCollapsedTypes((prev) => ({ ...prev, [typeId]: !prev[typeId] }));
+  }
+
+  function toggleMaterialSubgroup(materialId) {
+    setCollapsedMaterials((prev) => ({ ...prev, [materialId]: !prev[materialId] }));
+  }
+
+  function handleExpandAll() {
+    setCollapsedTypes({});
+    setCollapsedMaterials({});
+  }
+
+  function handleCollapseAll() {
+    const nextTypes = {};
+    const nextMaterials = {};
+    for (const group of groupedByType) {
+      nextTypes[group.id] = true;
+      for (const material of group.materials) {
+        nextMaterials[material.id] = true;
+      }
+    }
+    setCollapsedTypes(nextTypes);
+    setCollapsedMaterials(nextMaterials);
+  }
 
   function handlePriceChange(materialSlug, colorSlug, rawValue) {
     const cellKey = makeColorKey(materialSlug, colorSlug);
@@ -622,8 +858,8 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Поиск по коллекции или цвету..."
-              aria-label="Поиск по коллекции или цвету"
+              placeholder="Поиск по типу, виду бумаги или цвету..."
+              aria-label="Поиск по типу, виду бумаги или цвету"
             />
             {searchQuery && (
               <ClearSearchButton type="button" onClick={() => setSearchQuery('')} aria-label="Очистить поиск">
@@ -632,9 +868,20 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
             )}
           </SearchWrapper>
 
-          <StatsText>
-            Показано: {filteredMaterials.length} из {savedMaterials.length} коллекций · {visibleColorsCount} из {totalColorsCount} цветов
-          </StatsText>
+          <ToolbarRight>
+            <StatsText>
+              Показано: {groupedByType.length} типов · {formatKindsLabel(filteredMaterials.length)} · {visibleColorsCount} из {totalColorsCount} цв.
+            </StatsText>
+
+            <CollapseControls>
+              <InlineActionButton type="button" onClick={handleExpandAll}>
+                Развернуть все
+              </InlineActionButton>
+              <InlineActionButton type="button" onClick={handleCollapseAll}>
+                Свернуть все
+              </InlineActionButton>
+            </CollapseControls>
+          </ToolbarRight>
         </ToolbarTop>
 
         <FiltersGroup>
@@ -652,78 +899,125 @@ export default function MaterialsPricingTab({ initialMaterials = [], materialsSo
         </FiltersGroup>
       </Toolbar>
 
-      {filteredMaterials.length === 0 ? (
+      {groupedByType.length === 0 ? (
         <EmptyState>По заданным фильтрам бумага не найдена.</EmptyState>
       ) : (
-        <CardsGrid>
-          {filteredMaterials.map((material) => (
-            <Card key={material.id}>
-              <CardHeader>
-                <div>
-                  <CardTitle>{material.name}</CardTitle>
-                  <CardSlug>{material.id}</CardSlug>
-                </div>
+        <TypeGroupsList>
+          {groupedByType.map((typeGroup) => {
+            const isTypeExpanded = hasActiveSearch || selectedPaperType !== 'all' || !collapsedTypes[typeGroup.id];
+            const typeDirtyCount = dirtyCounts.byType[typeGroup.id] || 0;
 
-                <BadgesRow>
-                  <Badge $variant="flat">{PAPER_TYPE_LABELS[material.paperType] || material.paperType}</Badge>
-                  <Badge>{material.colors.length} цв.</Badge>
-                </BadgesRow>
-              </CardHeader>
+            return (
+              <TypeGroupSection key={typeGroup.id}>
+                <TypeGroupHeader type="button" $expanded={isTypeExpanded} onClick={() => toggleTypeGroup(typeGroup.id)}>
+                  <TypeHeaderLeft>
+                    <Chevron $expanded={isTypeExpanded} aria-hidden="true">
+                      ▸
+                    </Chevron>
+                    <TypeTitle>{typeGroup.label}</TypeTitle>
+                    <TypeSlug>{typeGroup.id}</TypeSlug>
+                  </TypeHeaderLeft>
 
-              <TableWrapper>
-                <Table>
-                  <Thead>
-                    <tr>
-                      <Th>Цвет</Th>
-                      <Th $width="165px" $align="right">
-                        Цена за 100 шт. (₴)
-                      </Th>
-                    </tr>
-                  </Thead>
-                  <tbody>
-                    {material.colors.map((color) => {
-                      const cellKey = makeColorKey(material.id, color.id);
-                      const originalPrice = originalPricesMap[cellKey] ?? 0;
-                      const hasDraft = Object.prototype.hasOwnProperty.call(drafts, cellKey);
-                      const displayValue = hasDraft ? drafts[cellKey] : String(originalPrice);
-                      const parsedNum = Number(displayValue);
-                      const isValidNum = displayValue !== '' && Number.isFinite(parsedNum) && parsedNum >= 0;
-                      const dirty = hasDraft && (!isValidNum || Math.round(parsedNum * 100) / 100 !== originalPrice);
+                  <BadgesRow>
+                    {typeDirtyCount > 0 && <Badge $variant="dirty">{`изменено: ${typeDirtyCount}`}</Badge>}
+                    <Badge $variant="flat">{formatKindsLabel(typeGroup.materials.length)}</Badge>
+                    <Badge>{`${typeGroup.colorsCount} цв.`}</Badge>
+                  </BadgesRow>
+                </TypeGroupHeader>
+
+                {isTypeExpanded && (
+                  <SubgroupsBody>
+                    {typeGroup.materials.map((material) => {
+                      const isMaterialExpanded = hasActiveSearch || !collapsedMaterials[material.id];
+                      const materialDirtyCount = dirtyCounts.byMaterial[material.id] || 0;
 
                       return (
-                        <Tr key={color.id}>
-                          <Td>
-                            <ColorCell>
-                              <SwatchDot $hex={getSafeSwatchColor(color.hex)} />
-                              <ColorMeta>
-                                <ColorName>{color.name}</ColorName>
-                                <ColorSlug>{color.id}</ColorSlug>
-                              </ColorMeta>
-                            </ColorCell>
-                          </Td>
-                          <Td>
-                            <PriceInputWrapper>
-                              <PriceInput
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                $dirty={dirty}
-                                value={displayValue}
-                                onChange={(e) => handlePriceChange(material.id, color.id, e.target.value)}
-                              />
-                              <CurrencySymbol>₴</CurrencySymbol>
-                            </PriceInputWrapper>
-                            {dirty && <PriceHint $dirty>{`было ${originalPrice} ₴`}</PriceHint>}
-                          </Td>
-                        </Tr>
+                        <MaterialSubgroup key={material.id}>
+                          <MaterialHeader type="button" $expanded={isMaterialExpanded} onClick={() => toggleMaterialSubgroup(material.id)}>
+                            <MaterialHeaderLeft>
+                              <SubChevron $expanded={isMaterialExpanded} aria-hidden="true">
+                                ▸
+                              </SubChevron>
+                              <MaterialTitle>{material.name}</MaterialTitle>
+                              <MaterialSlug>{material.id}</MaterialSlug>
+                            </MaterialHeaderLeft>
+
+                            <BadgesRow>
+                              {materialDirtyCount > 0 && <Badge $variant="dirty">{`изменено: ${materialDirtyCount}`}</Badge>}
+                              <Badge>{`${material.colors.length} цв.`}</Badge>
+                            </BadgesRow>
+                          </MaterialHeader>
+
+                          {isMaterialExpanded && (
+                            <TableWrapper>
+                              <Table>
+                                <Thead>
+                                  <tr>
+                                    <Th>Цвет</Th>
+                                    <Th $width="165px" $align="right">
+                                      Базовая цена (₴)
+                                    </Th>
+                                    <Th $width="180px" $align="right">
+                                      Каталог / калькулятор (×{PAPER_PRICE_MULTIPLIER})
+                                    </Th>
+                                  </tr>
+                                </Thead>
+                                <tbody>
+                                  {material.colors.map((color) => {
+                                    const cellKey = makeColorKey(material.id, color.id);
+                                    const originalPrice = originalPricesMap[cellKey] ?? 0;
+                                    const hasDraft = Object.prototype.hasOwnProperty.call(drafts, cellKey);
+                                    const displayValue = hasDraft ? drafts[cellKey] : String(originalPrice);
+                                    const parsedNum = Number(displayValue);
+                                    const isValidNum = displayValue !== '' && Number.isFinite(parsedNum) && parsedNum >= 0;
+                                    const dirty = hasDraft && (!isValidNum || Math.round(parsedNum * 100) / 100 !== originalPrice);
+                                    const markupPrice = isValidNum ? formatMarkupPrice(parsedNum) : null;
+
+                                    return (
+                                      <Tr key={color.id}>
+                                        <Td>
+                                          <ColorCell>
+                                            <SwatchDot $hex={getSafeSwatchColor(color.hex)} />
+                                            <ColorMeta>
+                                              <ColorName>{color.name}</ColorName>
+                                              <ColorSlug>{color.id}</ColorSlug>
+                                            </ColorMeta>
+                                          </ColorCell>
+                                        </Td>
+                                        <Td>
+                                          <PriceInputWrapper>
+                                            <PriceInput
+                                              type="number"
+                                              step="0.01"
+                                              min="0"
+                                              $dirty={dirty}
+                                              value={displayValue}
+                                              onChange={(e) => handlePriceChange(material.id, color.id, e.target.value)}
+                                            />
+                                            <CurrencySymbol>₴</CurrencySymbol>
+                                          </PriceInputWrapper>
+                                          {dirty && <PriceHint $dirty>{`было ${originalPrice} ₴`}</PriceHint>}
+                                        </Td>
+                                        <Td>
+                                          <MarkupPriceValue $dirty={dirty}>{markupPrice !== null ? `${markupPrice} ₴` : '—'}</MarkupPriceValue>
+                                          <PriceHint $dirty={dirty}>за 100 шт.</PriceHint>
+                                        </Td>
+                                      </Tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </Table>
+                            </TableWrapper>
+                          )}
+                        </MaterialSubgroup>
                       );
                     })}
-                  </tbody>
-                </Table>
-              </TableWrapper>
-            </Card>
-          ))}
-        </CardsGrid>
+                  </SubgroupsBody>
+                )}
+              </TypeGroupSection>
+            );
+          })}
+        </TypeGroupsList>
       )}
 
       {isActive && pendingUpdates.length > 0 && (

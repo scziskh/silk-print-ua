@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, Info, Search, X }
 import Container from '@/layouts/container';
 import { Link } from '@/i18n/routing';
 import FeedbackSection from './feedback.section';
-import { PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
+import { PAPER_PRICE_MULTIPLIER, PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
 
 const isColorLight = (hex) => {
   if (!hex || typeof hex !== 'string') return false;
@@ -19,19 +19,27 @@ const isColorLight = (hex) => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 175;
 };
 
-const formatPrice = (value) => {
+const applyPaperMarkup = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.ceil(num * PAPER_PRICE_MULTIPLIER);
+};
+
+const formatDisplayPrice = (value) => {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Number.isInteger(num) ? String(num) : num.toFixed(2).replace('.', ',');
 };
 
+const formatPrice = (value) => formatDisplayPrice(applyPaperMarkup(value));
+
 const getPriceSummary = (colors, t) => {
-  const prices = colors.map((c) => Number(c.price)).filter((p) => Number.isFinite(p) && p > 0);
+  const prices = colors.map((c) => applyPaperMarkup(c.price)).filter((p) => p !== null);
   if (prices.length === 0) return t('priceOnRequest');
   const min = Math.min(...prices);
   const max = Math.max(...prices);
-  if (min === max) return t('pricePerUnit', { price: formatPrice(min) });
-  return t('priceRange', { min: formatPrice(min), max: formatPrice(max) });
+  if (min === max) return t('pricePerUnit', { price: formatDisplayPrice(min) });
+  return t('priceRange', { min: formatDisplayPrice(min), max: formatDisplayPrice(max) });
 };
 
 const getColorsCountLabel = (count, t) => {

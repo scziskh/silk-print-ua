@@ -1,4 +1,7 @@
 import { pool } from '@/lib/db';
+import { PAPER_PRICE_MULTIPLIER } from '@/constants/materials.data';
+
+export { PAPER_PRICE_MULTIPLIER };
 
 export const GET_PRICING_SQL = `
   WITH
@@ -51,7 +54,6 @@ export const GET_PRICING_SQL = `
 export const SERVICE_PRICE_MULTIPLIER = 1.36;
 export const UV_VARNISH_PRICE_MULTIPLIER = 1.59;
 export const EDGE_PAINTING_PRICE_MULTIPLIER = 1.59;
-export const PAPER_PRICE_MULTIPLIER = 1.1;
 export const TRIMMING_PRICE_MULTIPLIER = 1;
 export const KYIV_CITY_REF = '8d5a980d-391c-11dd-90d9-001a92567626';
 export const DEFAULT_CLICHE_SHIPPING_UAH = 80;
