@@ -10,12 +10,15 @@ const GET_MATERIALS_SQL = `
     m.slug,
     m.name,
     m.paper_type,
+    m.suitable_for,
     COALESCE(
       json_agg(
         json_build_object(
           'id', c.slug,
           'name', c.name,
-          'hex', c.hex
+          'hex', c.hex,
+          'price', c.price,
+          'image', c.image
         )
         ORDER BY c.sort_order ASC, c.id ASC
       ) FILTER (WHERE c.id IS NOT NULL),
@@ -25,25 +28,28 @@ const GET_MATERIALS_SQL = `
   LEFT JOIN material_colors c ON c.material_id = m.id
   WHERE m.is_active = TRUE
     AND ($1::text IS NULL OR m.paper_type = $1)
-  GROUP BY m.id, m.slug, m.name, m.paper_type
+    AND ($2::text IS NULL OR $2 = ANY(m.suitable_for))
+  GROUP BY m.id, m.slug, m.name, m.paper_type, m.suitable_for
   ORDER BY m.sort_order ASC, m.id ASC;
 `;
 
-function getFallbackFiltered(paperType) {
-  if (!paperType) {
-    return FALLBACK_MATERIALS;
-  }
-  return FALLBACK_MATERIALS.filter((item) => item.paperType === paperType);
+function getFallbackFiltered(paperType, product) {
+  return FALLBACK_MATERIALS.filter((item) => {
+    if (paperType && item.paperType !== paperType) return false;
+    if (product && (!Array.isArray(item.suitableFor) || !item.suitableFor.includes(product))) return false;
+    return true;
+  });
 }
 
 export async function GET(request) {
   const paperType = request.nextUrl.searchParams.get('paperType') || null;
+  const product = request.nextUrl.searchParams.get('product') || null;
 
   if (!process.env.DATABASE_URL) {
     return NextResponse.json(
       {
         paperTypes: PAPER_TYPES,
-        materials: getFallbackFiltered(paperType),
+        materials: getFallbackFiltered(paperType, product),
         source: 'fallback',
       },
       { status: 200 },
@@ -51,12 +57,12 @@ export async function GET(request) {
   }
 
   try {
-    const { rows } = await pool.query(GET_MATERIALS_SQL, [paperType]);
+    const { rows } = await pool.query(GET_MATERIALS_SQL, [paperType, product]);
     if (!rows || rows.length === 0) {
       return NextResponse.json(
         {
           paperTypes: PAPER_TYPES,
-          materials: getFallbackFiltered(paperType),
+          materials: getFallbackFiltered(paperType, product),
           source: 'fallback',
         },
         { status: 200 },
@@ -67,6 +73,7 @@ export async function GET(request) {
       id: row.slug || String(row.id),
       paperType: row.paper_type,
       name: row.name,
+      suitableFor: Array.isArray(row.suitable_for) ? row.suitable_for : [],
       colors: Array.isArray(row.colors) ? row.colors : [],
     }));
 
@@ -84,7 +91,7 @@ export async function GET(request) {
       return NextResponse.json(
         {
           paperTypes: PAPER_TYPES,
-          materials: getFallbackFiltered(paperType),
+          materials: getFallbackFiltered(paperType, product),
           source: 'fallback',
         },
         { status: 200 },
@@ -94,7 +101,7 @@ export async function GET(request) {
     return NextResponse.json(
       {
         paperTypes: PAPER_TYPES,
-        materials: getFallbackFiltered(paperType),
+        materials: getFallbackFiltered(paperType, product),
         source: 'fallback',
       },
       { status: 200 },

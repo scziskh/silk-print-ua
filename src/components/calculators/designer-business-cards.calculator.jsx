@@ -1,10 +1,13 @@
 'use client';
 
-import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import styled, { css } from 'styled-components';
 import { useTranslations } from 'next-intl';
-import { CalendarClock, Minus, Plus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Info, Minus, Plus, RotateCcw, Zap } from 'lucide-react';
 import { PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
+import { calculateProductionSchedule } from '@/constants/production-times.config';
+import { ORDER_DRAFT_STORAGE_KEY } from '@/constants/order-draft';
+import { useRouter } from '@/i18n/routing';
 
 const makeDefaultLayer = (paperType = 'soft_touch') => ({
   paperType,
@@ -37,6 +40,11 @@ const FORMAT_OPTIONS = [
   { value: '85x55', labelKey: '85x55' },
   { value: '90x50', labelKey: '90x50' },
 ];
+
+const STAMPING_LIMITS = {
+  '90x50': { maxWidth: 9, maxHeight: 5 },
+  '85x55': { maxWidth: 9, maxHeight: 6 },
+};
 
 const LAYERING_OPTIONS = ['none', '2_layers', '3_layers'];
 const SIDE_OPTIONS = ['none', '1_side', '2_sides'];
@@ -88,67 +96,6 @@ const formatDateDMY = (date) => {
   return `${dd}.${mm}.${yyyy}`;
 };
 
-const calculateProductionDays = (effectiveForm) => {
-  let minDays = 3;
-  let maxDays = 5;
-
-  if (effectiveForm.layering === '2_layers') {
-    minDays += 1;
-    maxDays += 1;
-  } else if (effectiveForm.layering === '3_layers') {
-    minDays += 2;
-    maxDays += 2;
-  }
-
-  const maxSilkInks = Math.max(effectiveForm.silkSide1, effectiveForm.silkSide2);
-  if (maxSilkInks >= 3) {
-    minDays += 1;
-    maxDays += 1;
-  }
-
-  if (effectiveForm.uvVarnish !== 'none') {
-    minDays += 1;
-    maxDays += 1;
-  }
-
-  if (effectiveForm.foilStamping !== 'none') {
-    minDays += 1;
-    maxDays += 2;
-  }
-
-  if (effectiveForm.embossing !== 'none') {
-    minDays += 2;
-    maxDays += 2;
-  }
-
-  if (effectiveForm.debossing !== 'none') {
-    minDays += 2;
-    maxDays += 2;
-  }
-
-  if (effectiveForm.dieCutting === 'rounded') {
-    maxDays += 1;
-  } else if (effectiveForm.dieCutting === 'custom') {
-    minDays += 2;
-    maxDays += 2;
-  }
-
-  if (effectiveForm.edgePainting === 'painted') {
-    minDays += 2;
-    maxDays += 2;
-  }
-
-  if (effectiveForm.quantity >= 3000) {
-    minDays += 2;
-    maxDays += 2;
-  } else if (effectiveForm.quantity >= 1000) {
-    minDays += 1;
-    maxDays += 1;
-  }
-
-  return { minDays, maxDays };
-};
-
 const WHITE_COLOR_RE = /(?:^|[^a-zа-яёіїєґ])(white|bianco|біл|бел)/i;
 
 const isWhiteColor = (color) => {
@@ -180,10 +127,11 @@ const PaperPreview = ({ paperType, material, color, label }) => {
         $paperType={paperType}
         $isTransparent={isTransparentPlastic}
         $isLight={light}
+        $hasImage={Boolean(explicitImage)}
         aria-label={`${label}: ${material?.name || ''} ${color?.name || ''}`}
       >
         {explicitImage ? (
-          <PreviewImg src={explicitImage} alt={`${material?.name || ''} ${color?.name || ''}`} referrerPolicy="no-referrer" />
+          <PreviewImg src={explicitImage} alt={`${material?.name || ''} ${color?.name || ''}`} loading="lazy" />
         ) : textureImage ? (
           <>
             <TextureTint style={{ backgroundColor: hex }} />
@@ -230,9 +178,57 @@ const StepperControl = ({ id, value, min, max, step = 1, unit, onChange, ariaLab
   );
 };
 
-const SizeSelector = ({ prefix, width, height, onWidthChange, onHeightChange, t }) => (
+const InfoTooltip = ({ text, ariaLabel }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  return (
+    <TooltipAnchor ref={wrapRef} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <InfoTrigger
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <Info size={14} aria-hidden="true" />
+      </InfoTrigger>
+      {open && <TooltipBubble role="tooltip">{text}</TooltipBubble>}
+    </TooltipAnchor>
+  );
+};
+
+const LabelWithInfo = ({ children, tooltip, ariaLabel, htmlFor }) => (
+  <LabelRow>
+    <FieldLabel htmlFor={htmlFor}>{children}</FieldLabel>
+    {tooltip && <InfoTooltip text={tooltip} ariaLabel={ariaLabel || tooltip} />}
+  </LabelRow>
+);
+
+const SizeSelector = ({ prefix, width, height, maxWidth, maxHeight, onWidthChange, onHeightChange, t }) => (
   <SizeBox>
-    <SizeBoxTitle>{t('fields.sizeTitle')}</SizeBoxTitle>
+    <SizeBoxTitle>{t('fields.sizeTitle', { maxW: maxWidth, maxH: maxHeight })}</SizeBoxTitle>
     <SizeGrid>
       <SizeField>
         <label htmlFor={`${prefix}-width`}>{t('fields.widthCm')}</label>
@@ -240,7 +236,7 @@ const SizeSelector = ({ prefix, width, height, onWidthChange, onHeightChange, t 
           id={`${prefix}-width`}
           value={width}
           min={1}
-          max={15}
+          max={maxWidth}
           step={1}
           unit={t('units.cm')}
           onChange={onWidthChange}
@@ -254,7 +250,7 @@ const SizeSelector = ({ prefix, width, height, onWidthChange, onHeightChange, t 
           id={`${prefix}-height`}
           value={height}
           min={1}
-          max={15}
+          max={maxHeight}
           step={1}
           unit={t('units.cm')}
           onChange={onHeightChange}
@@ -355,6 +351,13 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
               </SelectWithSwatch>
             </FieldBlock>
           </TwoColGrid>
+
+          {material?.id === 'plike-330' && color?.id === 'blue' && (
+            <WarningBanner role="alert">
+              <AlertTriangle size={18} aria-hidden="true" />
+              <span>{t('hints.plikeBlueWhiteWarning')}</span>
+            </WarningBanner>
+          )}
         </LayerControls>
 
         <PaperPreview paperType={layer.paperType} material={material} color={color} label={t('fields.paperPreview')} />
@@ -365,10 +368,12 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
 
 const DesignerBusinessCardsCalculator = ({ onOrder }) => {
   const t = useTranslations('Calculator');
+  const router = useRouter();
   const [form, setForm] = useState(INITIAL_STATE);
   const [allMaterials, setAllMaterials] = useState([]);
   const [isLoadingMaterials, setIsLoadingMaterials] = useState(true);
   const [materialsSource, setMaterialsSource] = useState('fallback');
+  const [rushOpen, setRushOpen] = useState(false);
 
   useEffect(() => {
     let isCancelled = false;
@@ -376,12 +381,43 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
     const loadMaterials = async () => {
       setIsLoadingMaterials(true);
       try {
-        const res = await fetch('/api/materials/');
+        const res = await fetch('/api/materials/?product=business-cards');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (isCancelled) return;
-        setAllMaterials(Array.isArray(data.materials) ? data.materials : []);
+        const loaded = Array.isArray(data.materials) ? data.materials : [];
+        setAllMaterials(loaded);
         setMaterialsSource(data.source || 'fallback');
+        if (typeof window !== 'undefined' && loaded.length > 0) {
+          try {
+            const params = new URLSearchParams(window.location.search);
+            const paramMaterial = params.get('material');
+            const paramColor = params.get('color');
+            const paramPaperType = params.get('paperType');
+            const matchedMaterial = paramMaterial
+              ? loaded.find((m) => m.id === paramMaterial)
+              : paramPaperType
+                ? loaded.find((m) => m.paperType === paramPaperType)
+                : null;
+            if (matchedMaterial) {
+              const matchedColor = (matchedMaterial.colors || []).find((c) => c.id === paramColor) || matchedMaterial.colors?.[0];
+              setForm((prev) => ({
+                ...prev,
+                layers: prev.layers.map((layer, idx) =>
+                  idx === 0
+                    ? {
+                        paperType: matchedMaterial.paperType,
+                        materialId: matchedMaterial.id,
+                        colorId: matchedColor?.id || '',
+                      }
+                    : layer,
+                ),
+              }));
+            }
+          } catch {
+            // Ignore malformed query params
+          }
+        }
       } catch (err) {
         console.error('Failed to fetch materials:', err);
         if (!isCancelled) {
@@ -435,6 +471,8 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
     };
   }, [layerCount, activeLayers, resolvedLayers]);
 
+  const stampingLimits = STAMPING_LIMITS[form.format] || STAMPING_LIMITS['90x50'];
+
   const effectiveForm = useMemo(() => {
     let nextUv = form.uvVarnish;
     if (!constraints.isUvAllowed) {
@@ -448,11 +486,31 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
       silkSide1: constraints.isSilkSide1Allowed ? form.silkSide1 : 0,
       uvVarnish: nextUv,
       foilStamping: constraints.isFoilAllowed ? form.foilStamping : 'none',
+      foilWidth: clampInt(form.foilWidth, 1, stampingLimits.maxWidth, form.foilWidth),
+      foilHeight: clampInt(form.foilHeight, 1, stampingLimits.maxHeight, form.foilHeight),
       embossing: constraints.isEmbossingAllowed ? form.embossing : 'none',
+      embossingWidth: clampInt(form.embossingWidth, 1, stampingLimits.maxWidth, form.embossingWidth),
+      embossingHeight: clampInt(form.embossingHeight, 1, stampingLimits.maxHeight, form.embossingHeight),
       debossing: constraints.isDebossingAllowed ? form.debossing : 'none',
+      debossingWidth: clampInt(form.debossingWidth, 1, stampingLimits.maxWidth, form.debossingWidth),
+      debossingHeight: clampInt(form.debossingHeight, 1, stampingLimits.maxHeight, form.debossingHeight),
       edgePainting: constraints.isEdgePaintingAllowed ? form.edgePainting : 'none',
     };
-  }, [form, constraints]);
+  }, [form, constraints, stampingLimits]);
+
+  const handleFormatChange = (nextFormat) => {
+    const limits = STAMPING_LIMITS[nextFormat] || STAMPING_LIMITS['90x50'];
+    setForm((prev) => ({
+      ...prev,
+      format: nextFormat,
+      foilWidth: clampInt(prev.foilWidth, 1, limits.maxWidth, prev.foilWidth),
+      foilHeight: clampInt(prev.foilHeight, 1, limits.maxHeight, prev.foilHeight),
+      embossingWidth: clampInt(prev.embossingWidth, 1, limits.maxWidth, prev.embossingWidth),
+      embossingHeight: clampInt(prev.embossingHeight, 1, limits.maxHeight, prev.embossingHeight),
+      debossingWidth: clampInt(prev.debossingWidth, 1, limits.maxWidth, prev.debossingWidth),
+      debossingHeight: clampInt(prev.debossingHeight, 1, limits.maxHeight, prev.debossingHeight),
+    }));
+  };
 
   const handleLayeringChange = (nextLayering) => {
     setForm((prev) => {
@@ -549,26 +607,66 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
 
   const readinessRange = useMemo(() => {
     if (!todayKey) return null;
+    const schedule = calculateProductionSchedule(effectiveForm);
+    if (!schedule) return null;
     const [y, m, d] = todayKey.split('-').map(Number);
     const baseDate = new Date(y, m - 1, d);
-    const { minDays, maxDays } = calculateProductionDays(effectiveForm);
     return {
-      fromDate: formatDateDMY(addBusinessDays(baseDate, minDays)),
-      toDate: formatDateDMY(addBusinessDays(baseDate, maxDays)),
-      minDays,
-      maxDays,
+      fromDate: formatDateDMY(addBusinessDays(baseDate, schedule.minDays)),
+      toDate: formatDateDMY(addBusinessDays(baseDate, schedule.maxDays)),
+      minDays: schedule.minDays,
+      maxDays: schedule.maxDays,
+      canRush: schedule.canRush,
     };
   }, [todayKey, effectiveForm]);
 
-  const handleOrderSubmit = () => {
+  const hasApplicationMethod = effectiveForm.silkSide1 > 0 || effectiveForm.silkSide2 > 0 || effectiveForm.foilStamping !== 'none';
+  const hasStamping = effectiveForm.foilStamping !== 'none' || effectiveForm.embossing !== 'none' || effectiveForm.debossing !== 'none';
+
+  const buildOrderMessage = (rushRequested = false) => {
     const lines = summaryRows.map((row) => `• ${row.label}: ${row.value}`);
     if (readinessRange) {
       lines.push(`• ${t('summary.readinessLabel')}: ${t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate })}`);
     }
-    const message = `${t('orderMessageHeader')}\n${lines.join('\n')}`;
-    if (onOrder) {
-      onOrder(message);
+    if (rushRequested) {
+      lines.push(`• ${t('summary.rushOrderLine')}`);
     }
+    return `${t('orderMessageHeader')}\n${lines.join('\n')}`;
+  };
+
+  const navigateToOrderPage = (rushRequested = false) => {
+    const draft = {
+      productId: 'designer-business-cards',
+      productTitle: t('title'),
+      backHref: '/products/designer-business-cards#calculator',
+      rows: summaryRows.map((row) => ({
+        label: row.label,
+        value: row.value,
+        swatch: row.swatch || null,
+      })),
+      readiness: readinessRange ? t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate }) : null,
+      rushRequested,
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      window.sessionStorage.setItem(ORDER_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      router.push('/order');
+    } catch {
+      if (onOrder) {
+        onOrder(buildOrderMessage(rushRequested));
+      }
+    }
+  };
+
+  const handleOrderSubmit = () => {
+    if (!hasApplicationMethod) return;
+    navigateToOrderPage(false);
+  };
+
+  const handleRushOrderSubmit = () => {
+    if (!hasApplicationMethod) return;
+    navigateToOrderPage(true);
   };
 
   return (
@@ -591,15 +689,12 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           <SectionTitle>{t('groups.base')}</SectionTitle>
           <TwoColGrid>
             <FieldBlock>
-              <FieldLabel>{t('fields.format')}</FieldLabel>
+              <LabelWithInfo tooltip={t('tooltips.format')} ariaLabel={t('fields.format')}>
+                {t('fields.format')}
+              </LabelWithInfo>
               <OptionGroup>
                 {FORMAT_OPTIONS.map((opt) => (
-                  <ChoiceButton
-                    key={opt.value}
-                    type="button"
-                    $active={form.format === opt.value}
-                    onClick={() => setForm((prev) => ({ ...prev, format: opt.value }))}
-                  >
+                  <ChoiceButton key={opt.value} type="button" $active={form.format === opt.value} onClick={() => handleFormatChange(opt.value)}>
                     {t(`options.format.${opt.labelKey}`)} {t('units.mm')}
                   </ChoiceButton>
                 ))}
@@ -607,7 +702,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
             </FieldBlock>
 
             <FieldBlock>
-              <FieldLabel>{t('fields.layering')}</FieldLabel>
+              <LabelWithInfo tooltip={t('tooltips.layering')} ariaLabel={t('fields.layering')}>
+                {t('fields.layering')}
+              </LabelWithInfo>
               <OptionGroup>
                 {LAYERING_OPTIONS.map((opt) => (
                   <ChoiceButton key={opt} type="button" $active={form.layering === opt} onClick={() => handleLayeringChange(opt)}>
@@ -647,9 +744,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           <SectionTitle>{t('groups.printing')}</SectionTitle>
           <TwoColGrid>
             <FieldBlock>
-              <FieldLabel>
+              <LabelWithInfo tooltip={t('tooltips.silkScreen')} ariaLabel={t('fields.silkScreen')}>
                 {t('fields.silkScreen')} — {t('fields.side1')}
-              </FieldLabel>
+              </LabelWithInfo>
               <OptionGroup>
                 {INK_COUNTS.map((count) => (
                   <ChoiceButton
@@ -667,9 +764,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
             </FieldBlock>
 
             <FieldBlock>
-              <FieldLabel>
+              <LabelWithInfo tooltip={t('tooltips.silkScreen')} ariaLabel={t('fields.silkScreen')}>
                 {t('fields.silkScreen')} — {t('fields.side2')}
-              </FieldLabel>
+              </LabelWithInfo>
               <OptionGroup>
                 {INK_COUNTS.map((count) => (
                   <ChoiceButton
@@ -686,7 +783,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           </TwoColGrid>
 
           <FieldBlock>
-            <FieldLabel>{t('fields.uvVarnish')}</FieldLabel>
+            <LabelWithInfo tooltip={t('tooltips.uvVarnish')} ariaLabel={t('fields.uvVarnish')}>
+              {t('fields.uvVarnish')}
+            </LabelWithInfo>
             <OptionGroup>
               {SIDE_OPTIONS.map((opt) => {
                 const disabled = (opt === '1_side' && !constraints.isUvAllowed) || (opt === '2_sides' && !constraints.isUvTwoSidesAllowed);
@@ -718,7 +817,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           <SectionTitle>{t('groups.stamping')}</SectionTitle>
 
           <FieldBlock>
-            <FieldLabel>{t('fields.foilStamping')}</FieldLabel>
+            <LabelWithInfo tooltip={t('tooltips.foilStamping')} ariaLabel={t('fields.foilStamping')}>
+              {t('fields.foilStamping')}
+            </LabelWithInfo>
             <OptionGroup>
               {SIDE_OPTIONS.map((opt) => (
                 <ChoiceButton
@@ -738,8 +839,10 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
                 prefix="foil"
                 width={effectiveForm.foilWidth}
                 height={effectiveForm.foilHeight}
-                onWidthChange={(val) => setForm((prev) => ({ ...prev, foilWidth: clampInt(val, 1, 15, prev.foilWidth) }))}
-                onHeightChange={(val) => setForm((prev) => ({ ...prev, foilHeight: clampInt(val, 1, 15, prev.foilHeight) }))}
+                maxWidth={stampingLimits.maxWidth}
+                maxHeight={stampingLimits.maxHeight}
+                onWidthChange={(val) => setForm((prev) => ({ ...prev, foilWidth: clampInt(val, 1, stampingLimits.maxWidth, prev.foilWidth) }))}
+                onHeightChange={(val) => setForm((prev) => ({ ...prev, foilHeight: clampInt(val, 1, stampingLimits.maxHeight, prev.foilHeight) }))}
                 t={t}
               />
             )}
@@ -748,7 +851,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           <Divider />
 
           <FieldBlock>
-            <FieldLabel>{t('fields.embossing')}</FieldLabel>
+            <LabelWithInfo tooltip={t('tooltips.embossing')} ariaLabel={t('fields.embossing')}>
+              {t('fields.embossing')}
+            </LabelWithInfo>
             <OptionGroup>
               {SIDE_OPTIONS.map((opt) => (
                 <ChoiceButton
@@ -772,8 +877,14 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
                 prefix="embossing"
                 width={effectiveForm.embossingWidth}
                 height={effectiveForm.embossingHeight}
-                onWidthChange={(val) => setForm((prev) => ({ ...prev, embossingWidth: clampInt(val, 1, 15, prev.embossingWidth) }))}
-                onHeightChange={(val) => setForm((prev) => ({ ...prev, embossingHeight: clampInt(val, 1, 15, prev.embossingHeight) }))}
+                maxWidth={stampingLimits.maxWidth}
+                maxHeight={stampingLimits.maxHeight}
+                onWidthChange={(val) =>
+                  setForm((prev) => ({ ...prev, embossingWidth: clampInt(val, 1, stampingLimits.maxWidth, prev.embossingWidth) }))
+                }
+                onHeightChange={(val) =>
+                  setForm((prev) => ({ ...prev, embossingHeight: clampInt(val, 1, stampingLimits.maxHeight, prev.embossingHeight) }))
+                }
                 t={t}
               />
             )}
@@ -782,7 +893,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           <Divider />
 
           <FieldBlock>
-            <FieldLabel>{t('fields.debossing')}</FieldLabel>
+            <LabelWithInfo tooltip={t('tooltips.debossing')} ariaLabel={t('fields.debossing')}>
+              {t('fields.debossing')}
+            </LabelWithInfo>
             <OptionGroup>
               {SIDE_OPTIONS.map((opt) => (
                 <ChoiceButton
@@ -806,8 +919,14 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
                 prefix="debossing"
                 width={effectiveForm.debossingWidth}
                 height={effectiveForm.debossingHeight}
-                onWidthChange={(val) => setForm((prev) => ({ ...prev, debossingWidth: clampInt(val, 1, 15, prev.debossingWidth) }))}
-                onHeightChange={(val) => setForm((prev) => ({ ...prev, debossingHeight: clampInt(val, 1, 15, prev.debossingHeight) }))}
+                maxWidth={stampingLimits.maxWidth}
+                maxHeight={stampingLimits.maxHeight}
+                onWidthChange={(val) =>
+                  setForm((prev) => ({ ...prev, debossingWidth: clampInt(val, 1, stampingLimits.maxWidth, prev.debossingWidth) }))
+                }
+                onHeightChange={(val) =>
+                  setForm((prev) => ({ ...prev, debossingHeight: clampInt(val, 1, stampingLimits.maxHeight, prev.debossingHeight) }))
+                }
                 t={t}
               />
             )}
@@ -903,18 +1022,63 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           ))}
         </SummaryGrid>
 
+        {!hasApplicationMethod && (
+          <WarningBanner role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{t('summary.missingMethodWarning')}</span>
+          </WarningBanner>
+        )}
+
         <PriceBar>
           <PriceBlock>
-            <PriceLabel>{t('summary.priceLabel')}</PriceLabel>
-            <PriceAmount>— ₴</PriceAmount>
-            <ReadinessRow>
-              <CalendarClock size={16} aria-hidden="true" />
-              <span>{readinessRange ? t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate }) : '—'}</span>
-            </ReadinessRow>
-            <PriceNote>{t('summary.pricePlaceholderNote')}</PriceNote>
+            {hasApplicationMethod && hasStamping ? (
+              <PriceBreakdown>
+                <BreakdownRow>
+                  <span>{t('summary.manufacturingCostLabel')}</span>
+                  <strong>— ₴</strong>
+                </BreakdownRow>
+                <BreakdownRow>
+                  <span>{t('summary.clicheCostLabel')}</span>
+                  <strong>— ₴</strong>
+                </BreakdownRow>
+                <BreakdownTotal>
+                  <PriceLabel>{t('summary.totalCostLabel')}</PriceLabel>
+                  <PriceAmount>— ₴</PriceAmount>
+                </BreakdownTotal>
+              </PriceBreakdown>
+            ) : (
+              <>
+                <PriceLabel>{t('summary.priceLabel')}</PriceLabel>
+                <PriceAmount $muted={!hasApplicationMethod}>{hasApplicationMethod ? '— ₴' : t('summary.priceUnavailable')}</PriceAmount>
+              </>
+            )}
+            {hasApplicationMethod && (
+              <ScheduleWrap>
+                <ReadinessRow>
+                  <CalendarClock size={16} aria-hidden="true" />
+                  <span>{readinessRange ? t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate }) : '—'}</span>
+                  {readinessRange && <DaysHint>{t('summary.readinessDays', { min: readinessRange.minDays, max: readinessRange.maxDays })}</DaysHint>}
+                  {readinessRange?.canRush && (
+                    <RushButton type="button" aria-expanded={rushOpen} onClick={() => setRushOpen((prev) => !prev)}>
+                      <Zap size={13} aria-hidden="true" />
+                      <span>{t('summary.rushButton')}</span>
+                    </RushButton>
+                  )}
+                </ReadinessRow>
+                {readinessRange?.canRush && rushOpen && (
+                  <RushNoteBox role="note">
+                    <p>{t('summary.rushDescription')}</p>
+                    <RushContactButton type="button" onClick={handleRushOrderSubmit}>
+                      {t('summary.rushContactButton')}
+                    </RushContactButton>
+                  </RushNoteBox>
+                )}
+              </ScheduleWrap>
+            )}
+            <PriceNote>{hasApplicationMethod ? t('summary.pricePlaceholderNote') : t('summary.missingMethodShort')}</PriceNote>
           </PriceBlock>
 
-          <OrderActionButton type="button" onClick={handleOrderSubmit}>
+          <OrderActionButton type="button" onClick={handleOrderSubmit} disabled={!hasApplicationMethod}>
             <span>{t('summary.orderButton')}</span>
           </OrderActionButton>
         </PriceBar>
@@ -1089,16 +1253,16 @@ const PreviewCard = styled.div`
 const PreviewFrame = styled.div`
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: ${({ $hasImage }) => ($hasImage ? '4 / 3' : '1 / 1')};
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--borderSubtle);
-  background: ${({ $color }) => $color};
+  background: ${({ $hasImage, $color }) => ($hasImage ? '#ffffff' : $color)};
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
   @media screen and (max-width: 768px) {
-    width: 84px;
-    height: 84px;
+    width: ${({ $hasImage }) => ($hasImage ? '104px' : '84px')};
+    height: ${({ $hasImage }) => ($hasImage ? '78px' : '84px')};
     flex-shrink: 0;
   }
 `;
@@ -1107,6 +1271,7 @@ const PreviewImg = styled.img`
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
   display: block;
 `;
 
@@ -1199,6 +1364,64 @@ const FieldBlock = styled.div`
 const FieldLabel = styled.label`
   font-size: 0.92rem;
   font-weight: 700;
+  color: var(--mainColor);
+`;
+
+const LabelRow = styled.div`
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+`;
+
+const TooltipAnchor = styled.span`
+  display: inline-flex;
+  align-items: center;
+`;
+
+const InfoTrigger = styled.button`
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--borderSubtle);
+  background: var(--surfaceElevated);
+  color: var(--mutedColor);
+  cursor: pointer;
+  transition:
+    border-color var(--transitionDuration) ease,
+    color var(--transitionDuration) ease,
+    background var(--transitionDuration) ease;
+
+  &:hover,
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    border-color: var(--secondaryColor);
+    color: var(--secondaryColor);
+    outline: none;
+  }
+`;
+
+const TooltipBubble = styled.div`
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 48px));
+  padding: 10px 13px;
+  border-radius: var(--borderRadius);
+  background: var(--surfaceBg);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.45;
   color: var(--mainColor);
 `;
 
@@ -1509,18 +1732,75 @@ const PriceLabel = styled.span`
   color: var(--mutedColor);
 `;
 
+const WarningBanner = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: var(--borderRadius);
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  color: var(--mainColor);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+
+  svg {
+    color: #d97706;
+    flex-shrink: 0;
+  }
+`;
+
+const PriceBreakdown = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(320px, 100%);
+`;
+
+const BreakdownRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  font-size: 0.96rem;
+  color: var(--mutedColor);
+
+  strong {
+    font-weight: 700;
+    color: var(--mainColor);
+    white-space: nowrap;
+  }
+`;
+
+const BreakdownTotal = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--borderSubtle);
+`;
+
 const PriceAmount = styled.div`
-  font-size: 2.2rem;
+  font-size: ${({ $muted }) => ($muted ? '1.35rem' : '2.2rem')};
   font-weight: 800;
-  line-height: 1.1;
-  color: var(--secondaryColor);
+  line-height: 1.2;
+  color: ${({ $muted }) => ($muted ? 'var(--mutedColor)' : 'var(--secondaryColor)')};
+`;
+
+const ScheduleWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
 `;
 
 const ReadinessRow = styled.div`
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
   font-size: 0.96rem;
   font-weight: 700;
   color: var(--mainColor);
@@ -1528,6 +1808,80 @@ const ReadinessRow = styled.div`
   svg {
     color: var(--secondaryColor);
     flex-shrink: 0;
+  }
+`;
+
+const DaysHint = styled.span`
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--mutedColor);
+`;
+
+const RushButton = styled.button`
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--borderRadius);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background: var(--surfaceElevated);
+  color: var(--secondaryColor);
+  cursor: pointer;
+  transition:
+    background var(--transitionDuration) ease,
+    border-color var(--transitionDuration) ease,
+    color var(--transitionDuration) ease;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--secondaryGrad);
+    border-color: var(--secondaryColor);
+    color: #ffffff;
+    text-shadow: var(--darkShadow);
+
+    svg {
+      color: #ffffff;
+    }
+  }
+`;
+
+const RushNoteBox = styled.div`
+  max-width: 560px;
+  padding: 12px 14px;
+  border-radius: var(--borderRadius);
+  background: var(--surfaceElevated);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+
+  p {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    color: var(--mainColor);
+  }
+`;
+
+const RushContactButton = styled.button`
+  appearance: none;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--secondaryColor);
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 0.85;
   }
 `;
 
@@ -1554,14 +1908,21 @@ const OrderActionButton = styled.button`
   box-shadow: var(--darkShadow);
   transition:
     transform var(--transitionDuration) ease,
-    filter var(--transitionDuration) ease;
+    filter var(--transitionDuration) ease,
+    opacity var(--transitionDuration) ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     filter: brightness(1.06);
     transform: translateY(-1px);
   }
 
-  &:active {
+  &:active:not(:disabled) {
     transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
   }
 `;
