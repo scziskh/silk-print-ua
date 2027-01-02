@@ -703,6 +703,27 @@ const OrderCheckoutSection = () => {
                     ))}
                   </SummaryList>
 
+                  {Number.isFinite(orderDraft.total) && (
+                    <DraftPriceBox>
+                      {Number.isFinite(orderDraft.manufacturingTotal) && orderDraft.clicheTotal > 0 && (
+                        <>
+                          <DraftPriceRow>
+                            <span>{t('summary.manufacturingCostLabel')}</span>
+                            <strong>{Math.round(orderDraft.manufacturingTotal).toLocaleString('uk-UA')} ₴</strong>
+                          </DraftPriceRow>
+                          <DraftPriceRow>
+                            <span>{t('summary.clicheCostLabel')}</span>
+                            <strong>{Math.round(orderDraft.clicheTotal).toLocaleString('uk-UA')} ₴</strong>
+                          </DraftPriceRow>
+                        </>
+                      )}
+                      <DraftPriceTotal>
+                        <span>{t('summary.totalCostLabel')}</span>
+                        <strong>{Math.round(orderDraft.total).toLocaleString('uk-UA')} ₴</strong>
+                      </DraftPriceTotal>
+                    </DraftPriceBox>
+                  )}
+
                   {orderDraft.readiness && (
                     <ReadinessBox>
                       <CalendarClock size={16} aria-hidden="true" />
@@ -1250,6 +1271,55 @@ const SwatchDot = styled.span`
   border-radius: 50%;
   border: 1px solid var(--borderSubtle);
   flex-shrink: 0;
+`;
+
+const DraftPriceBox = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--borderRadius);
+  background: var(--surfaceBg);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+`;
+
+const DraftPriceRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 0.86rem;
+  color: var(--mutedColor);
+
+  strong {
+    color: var(--mainColor);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+`;
+
+const DraftPriceTotal = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--borderSubtle);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--mainColor);
+
+  &:first-child {
+    padding-top: 0;
+    border-top: none;
+  }
+
+  strong {
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: var(--secondaryColor);
+    white-space: nowrap;
+  }
 `;
 
 const ReadinessBox = styled.div`

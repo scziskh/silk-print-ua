@@ -27,6 +27,7 @@ function createMockPool() {
     embossing: 'Конгревное тиснение',
     edges_painted: 'Покраска торцов',
     cutting: 'Высечка',
+    trimming: 'Порезка',
     edges_rounded: 'Скругление углов',
     cliche: 'Клише',
   };

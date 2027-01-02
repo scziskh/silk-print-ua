@@ -359,6 +359,10 @@
       }
     },
 
+    "trimming": {
+      "default": 3.5
+    },
+
     "cliche": {
       "min": 100,
       "price": 10,

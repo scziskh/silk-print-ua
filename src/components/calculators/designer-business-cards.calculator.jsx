@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from 'react';
 import styled, { css } from 'styled-components';
 import { useTranslations } from 'next-intl';
-import { AlertTriangle, CalendarClock, Info, Minus, Plus, RotateCcw, Zap } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw, Zap, ZoomIn } from 'lucide-react';
+import ModalSlider from '@/components/gallery';
 import { PAPER_TYPES, PAPER_TYPE_IMAGES } from '@/constants/materials.data';
 import { calculateProductionSchedule } from '@/constants/production-times.config';
 import { ORDER_DRAFT_STORAGE_KEY } from '@/constants/order-draft';
@@ -113,35 +114,65 @@ const isColorLight = (hex) => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 175;
 };
 
-const PaperPreview = ({ paperType, material, color, label }) => {
+const formatUahDisplay = (value) => {
+  if (!Number.isFinite(value)) return '— ₴';
+  return `${Math.round(value).toLocaleString('uk-UA')} ₴`;
+};
+
+const PaperPreview = ({ paperType, material, color, label, onOpenGallery }) => {
   const explicitImage = color?.image || material?.image || null;
   const textureImage = PAPER_TYPE_IMAGES[paperType] || null;
   const hex = color?.hex || '#2a2d34';
   const isTransparentPlastic = paperType === 'plastic' && color?.id === 'transparent';
   const light = isColorLight(hex);
+  const canOpen = Boolean(explicitImage && onOpenGallery);
+
+  const frameContent = explicitImage ? (
+    <>
+      <PreviewImg src={explicitImage} alt={`${material?.name || ''} ${color?.name || ''}`} loading="lazy" />
+      {canOpen && (
+        <PreviewZoomHint aria-hidden="true">
+          <ZoomIn size={15} />
+        </PreviewZoomHint>
+      )}
+    </>
+  ) : textureImage ? (
+    <>
+      <TextureTint style={{ backgroundColor: hex }} />
+      <TextureOverlay src={textureImage} alt="" aria-hidden="true" $isLight={light} $paperType={paperType} />
+      {paperType === 'metallic' && <MetallicSheen aria-hidden="true" />}
+    </>
+  ) : (
+    <PlasticSurface $color={hex} $isTransparent={isTransparentPlastic} aria-hidden="true" />
+  );
 
   return (
     <PreviewCard>
-      <PreviewFrame
-        $color={hex}
-        $paperType={paperType}
-        $isTransparent={isTransparentPlastic}
-        $isLight={light}
-        $hasImage={Boolean(explicitImage)}
-        aria-label={`${label}: ${material?.name || ''} ${color?.name || ''}`}
-      >
-        {explicitImage ? (
-          <PreviewImg src={explicitImage} alt={`${material?.name || ''} ${color?.name || ''}`} loading="lazy" />
-        ) : textureImage ? (
-          <>
-            <TextureTint style={{ backgroundColor: hex }} />
-            <TextureOverlay src={textureImage} alt="" aria-hidden="true" $isLight={light} $paperType={paperType} />
-            {paperType === 'metallic' && <MetallicSheen aria-hidden="true" />}
-          </>
-        ) : (
-          <PlasticSurface $color={hex} $isTransparent={isTransparentPlastic} aria-hidden="true" />
-        )}
-      </PreviewFrame>
+      {canOpen ? (
+        <PreviewFrameButton
+          type="button"
+          onClick={() => onOpenGallery(material, color)}
+          $color={hex}
+          $paperType={paperType}
+          $isTransparent={isTransparentPlastic}
+          $isLight={light}
+          $hasImage
+          aria-label={`${label}: ${material?.name || ''} ${color?.name || ''}`}
+        >
+          {frameContent}
+        </PreviewFrameButton>
+      ) : (
+        <PreviewFrame
+          $color={hex}
+          $paperType={paperType}
+          $isTransparent={isTransparentPlastic}
+          $isLight={light}
+          $hasImage={Boolean(explicitImage)}
+          aria-label={`${label}: ${material?.name || ''} ${color?.name || ''}`}
+        >
+          {frameContent}
+        </PreviewFrame>
+      )}
       <PreviewCaption>
         <span>{label}</span>
         <strong>{color?.name || '—'}</strong>
@@ -261,7 +292,151 @@ const SizeSelector = ({ prefix, width, height, maxWidth, maxHeight, onWidthChang
   </SizeBox>
 );
 
-const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate, t }) => {
+const ColorSelect = ({ id, colors, selectedColor, disabled, isLoading, loadingLabel, emptyLabel, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const wrapRef = useRef(null);
+  const listRef = useRef(null);
+
+  const selectedIdx = Math.max(
+    0,
+    colors.findIndex((c) => c.id === selectedColor?.id),
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const activeEl = listRef.current.querySelector(`[data-option-index="${activeIndex}"]`);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, activeIndex]);
+
+  const handleToggle = () => {
+    if (disabled) return;
+    setOpen((prev) => {
+      const next = !prev;
+      if (next) setActiveIndex(selectedIdx);
+      return next;
+    });
+  };
+
+  const handleSelect = (colorId) => {
+    onChange(colorId);
+    setOpen(false);
+  };
+
+  const handleKeyDown = (event) => {
+    if (disabled) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!open) {
+        setActiveIndex(selectedIdx);
+        setOpen(true);
+      } else if (colors.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % colors.length);
+      }
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        setActiveIndex(selectedIdx);
+        setOpen(true);
+      } else if (colors.length > 0) {
+        setActiveIndex((prev) => (prev - 1 + colors.length) % colors.length);
+      }
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!open) {
+        setActiveIndex(selectedIdx);
+        setOpen(true);
+      } else if (colors[activeIndex]) {
+        handleSelect(colors[activeIndex].id);
+      }
+    }
+  };
+
+  const displayLabel = isLoading ? loadingLabel : colors.length === 0 ? emptyLabel : selectedColor?.name || '';
+
+  return (
+    <ColorSelectWrap ref={wrapRef}>
+      <ColorSelectTrigger
+        id={id}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-listbox`}
+        disabled={disabled}
+        onClick={handleToggle}
+        onKeyDown={handleKeyDown}
+        $open={open}
+      >
+        <ColorTriggerContent>
+          {!isLoading && selectedColor?.hex && <OptionSwatchDot style={{ backgroundColor: selectedColor.hex }} aria-hidden="true" />}
+          <ColorTriggerText>{displayLabel}</ColorTriggerText>
+        </ColorTriggerContent>
+        <ChevronWrap $open={open} aria-hidden="true">
+          <ChevronDown size={17} />
+        </ChevronWrap>
+      </ColorSelectTrigger>
+
+      {open && colors.length > 0 && (
+        <ColorDropdown ref={listRef} id={`${id}-listbox`} role="listbox" aria-labelledby={id}>
+          {colors.map((c, idx) => {
+            const isSelected = c.id === selectedColor?.id;
+            const isHighlighted = idx === activeIndex;
+            return (
+              <ColorOptionItem
+                key={c.id}
+                type="button"
+                role="option"
+                data-option-index={idx}
+                aria-selected={isSelected}
+                $selected={isSelected}
+                $active={isHighlighted}
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => handleSelect(c.id)}
+              >
+                <OptionSwatchDot style={{ backgroundColor: c.hex }} aria-hidden="true" />
+                <OptionLabel>{c.name}</OptionLabel>
+                {isSelected && (
+                  <OptionCheck aria-hidden="true">
+                    <Check size={15} />
+                  </OptionCheck>
+                )}
+              </ColorOptionItem>
+            );
+          })}
+        </ColorDropdown>
+      )}
+    </ColorSelectWrap>
+  );
+};
+
+const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate, onOpenGallery, t }) => {
   const { filtered, material, colors, color } = resolved;
   const idPrefix = `calc-layer-${index + 1}`;
   const showLayerHeading = layerCount > 1;
@@ -327,28 +502,16 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
 
             <FieldBlock>
               <FieldLabel htmlFor={`${idPrefix}-color`}>{t('fields.color')}</FieldLabel>
-              <SelectWithSwatch>
-                {color?.hex && <SwatchPreview style={{ backgroundColor: color.hex }} aria-hidden="true" />}
-                <SelectField
-                  id={`${idPrefix}-color`}
-                  value={color?.id || ''}
-                  onChange={(e) => onUpdate({ colorId: e.target.value })}
-                  disabled={isLoading || colors.length === 0}
-                  $hasSwatch={Boolean(color?.hex)}
-                >
-                  {isLoading ? (
-                    <option value="">{t('states.loading')}</option>
-                  ) : colors.length === 0 ? (
-                    <option value="">{t('states.emptyColors')}</option>
-                  ) : (
-                    colors.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))
-                  )}
-                </SelectField>
-              </SelectWithSwatch>
+              <ColorSelect
+                id={`${idPrefix}-color`}
+                colors={colors}
+                selectedColor={color}
+                disabled={isLoading || colors.length === 0}
+                isLoading={isLoading}
+                loadingLabel={t('states.loading')}
+                emptyLabel={t('states.emptyColors')}
+                onChange={(colorId) => onUpdate({ colorId })}
+              />
             </FieldBlock>
           </TwoColGrid>
 
@@ -360,7 +523,7 @@ const LayerSelector = ({ index, layerCount, layer, resolved, isLoading, onUpdate
           )}
         </LayerControls>
 
-        <PaperPreview paperType={layer.paperType} material={material} color={color} label={t('fields.paperPreview')} />
+        <PaperPreview paperType={layer.paperType} material={material} color={color} label={t('fields.paperPreview')} onOpenGallery={onOpenGallery} />
       </LayerLayout>
     </LayerBlock>
   );
@@ -374,6 +537,52 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
   const [isLoadingMaterials, setIsLoadingMaterials] = useState(true);
   const [materialsSource, setMaterialsSource] = useState('fallback');
   const [rushOpen, setRushOpen] = useState(false);
+  const [pricingState, setPricingState] = useState({ key: '', data: null, error: false });
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [galleryModal, setGalleryModal] = useState({
+    isOpen: false,
+    images: [],
+    items: [],
+    currentIndex: 0,
+    categoryTitle: '',
+  });
+
+  const handleOpenPaperGallery = useCallback((material, color) => {
+    if (!material) return;
+    const withImages = (material.colors || [])
+      .map((c) => ({ ...c, resolvedImage: c.image || material.image || null }))
+      .filter((c) => Boolean(c.resolvedImage));
+    if (withImages.length === 0) return;
+    const startIdx = Math.max(
+      0,
+      withImages.findIndex((c) => c.id === color?.id),
+    );
+    setGalleryModal({
+      isOpen: true,
+      images: withImages.map((c) => c.resolvedImage),
+      items: withImages,
+      currentIndex: startIdx,
+      categoryTitle: material.name || '',
+    });
+  }, []);
+
+  const handleClosePaperGallery = useCallback(() => {
+    setGalleryModal((prev) => ({ ...prev, isOpen: false }));
+  }, []);
+
+  const handlePrevPaperGallery = useCallback(() => {
+    setGalleryModal((prev) => ({
+      ...prev,
+      currentIndex: prev.images.length > 0 ? (prev.currentIndex === 0 ? prev.images.length - 1 : prev.currentIndex - 1) : 0,
+    }));
+  }, []);
+
+  const handleNextPaperGallery = useCallback(() => {
+    setGalleryModal((prev) => ({
+      ...prev,
+      currentIndex: prev.images.length > 0 ? (prev.currentIndex === prev.images.length - 1 ? 0 : prev.currentIndex + 1) : 0,
+    }));
+  }, []);
 
   useEffect(() => {
     let isCancelled = false;
@@ -623,8 +832,87 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
   const hasApplicationMethod = effectiveForm.silkSide1 > 0 || effectiveForm.silkSide2 > 0 || effectiveForm.foilStamping !== 'none';
   const hasStamping = effectiveForm.foilStamping !== 'none' || effectiveForm.embossing !== 'none' || effectiveForm.debossing !== 'none';
 
+  const calcRequestPayload = useMemo(() => {
+    if (!hasApplicationMethod || isLoadingMaterials || allMaterials.length === 0) return null;
+    return {
+      format: effectiveForm.format,
+      layering: effectiveForm.layering,
+      layers: resolvedLayers.map((resolved, idx) => ({
+        paperType: resolved.material?.paperType || effectiveForm.layers[idx]?.paperType || 'soft_touch',
+        materialId: resolved.material?.id || '',
+        colorId: resolved.color?.id || '',
+      })),
+      silkSide1: effectiveForm.silkSide1,
+      silkSide2: effectiveForm.silkSide2,
+      uvVarnish: effectiveForm.uvVarnish,
+      foilStamping: effectiveForm.foilStamping,
+      foilWidth: effectiveForm.foilWidth,
+      foilHeight: effectiveForm.foilHeight,
+      embossing: effectiveForm.embossing,
+      embossingWidth: effectiveForm.embossingWidth,
+      embossingHeight: effectiveForm.embossingHeight,
+      debossing: effectiveForm.debossing,
+      debossingWidth: effectiveForm.debossingWidth,
+      debossingHeight: effectiveForm.debossingHeight,
+      dieCutting: effectiveForm.dieCutting,
+      edgePainting: effectiveForm.edgePainting,
+      quantity: effectiveForm.quantity,
+    };
+  }, [hasApplicationMethod, isLoadingMaterials, allMaterials.length, effectiveForm, resolvedLayers]);
+
+  const calcPayloadKey = useMemo(() => (calcRequestPayload ? JSON.stringify(calcRequestPayload) : ''), [calcRequestPayload]);
+
+  useEffect(() => {
+    if (!calcPayloadKey) return undefined;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/calculate/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: calcPayloadKey,
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          setPricingState({ key: calcPayloadKey, data, error: false });
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          console.error('Failed to calculate order price:', err);
+          setPricingState({ key: calcPayloadKey, data: null, error: true });
+        }
+      }
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [calcPayloadKey]);
+
+  const isPricingCurrent = Boolean(calcPayloadKey) && pricingState.key === calcPayloadKey;
+  const pricingResult = isPricingCurrent ? pricingState.data : null;
+  const calcError = isPricingCurrent && pricingState.error;
+  const isCalculating = Boolean(calcPayloadKey) && !isPricingCurrent;
+
+  const clicheLabelKeyMap = {
+    foil: 'clicheFoil',
+    embossing: 'clicheEmbossing',
+    debossing: 'clicheDebossing',
+  };
+
   const buildOrderMessage = (rushRequested = false) => {
     const lines = summaryRows.map((row) => `• ${row.label}: ${row.value}`);
+    if (hasApplicationMethod && pricingResult && Number.isFinite(pricingResult.total)) {
+      lines.push(`• ${t('summary.manufacturingCostLabel')}: ${formatUahDisplay(pricingResult.manufacturingTotal)}`);
+      if (pricingResult.clicheTotal > 0) {
+        lines.push(`• ${t('summary.clicheCostLabel')}: ${formatUahDisplay(pricingResult.clicheTotal)}`);
+      }
+      lines.push(`• ${t('summary.totalCostLabel')}: ${formatUahDisplay(pricingResult.total)}`);
+    }
     if (readinessRange) {
       lines.push(`• ${t('summary.readinessLabel')}: ${t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate })}`);
     }
@@ -644,6 +932,9 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
         value: row.value,
         swatch: row.swatch || null,
       })),
+      manufacturingTotal: hasApplicationMethod && pricingResult ? pricingResult.manufacturingTotal : null,
+      clicheTotal: hasApplicationMethod && pricingResult ? pricingResult.clicheTotal : null,
+      total: hasApplicationMethod && pricingResult ? pricingResult.total : null,
       readiness: readinessRange ? t('summary.readinessValue', { from: readinessRange.fromDate, to: readinessRange.toDate }) : null,
       rushRequested,
       createdAt: new Date().toISOString(),
@@ -733,6 +1024,7 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
                 resolved={resolved}
                 isLoading={isLoadingMaterials}
                 onUpdate={(patch) => updateLayer(idx, patch)}
+                onOpenGallery={handleOpenPaperGallery}
                 t={t}
               />
             </div>
@@ -1029,29 +1321,74 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           </WarningBanner>
         )}
 
+        {hasApplicationMethod && pricingResult?.eurIsFallback && (
+          <WarningBanner role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{t('summary.eurFallbackWarning')}</span>
+          </WarningBanner>
+        )}
+
+        {hasApplicationMethod && Array.isArray(pricingResult?.missingPrices) && pricingResult.missingPrices.length > 0 && (
+          <WarningBanner role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{t('summary.missingPricesWarning', { items: pricingResult.missingPrices.join(', ') })}</span>
+          </WarningBanner>
+        )}
+
         <PriceBar>
           <PriceBlock>
             {hasApplicationMethod && hasStamping ? (
               <PriceBreakdown>
                 <BreakdownRow>
                   <span>{t('summary.manufacturingCostLabel')}</span>
-                  <strong>— ₴</strong>
+                  <strong>{isCalculating ? '...' : formatUahDisplay(pricingResult?.manufacturingTotal)}</strong>
                 </BreakdownRow>
                 <BreakdownRow>
                   <span>{t('summary.clicheCostLabel')}</span>
-                  <strong>— ₴</strong>
+                  <strong>{isCalculating ? '...' : formatUahDisplay(pricingResult?.clicheTotal)}</strong>
                 </BreakdownRow>
                 <BreakdownTotal>
                   <PriceLabel>{t('summary.totalCostLabel')}</PriceLabel>
-                  <PriceAmount>— ₴</PriceAmount>
+                  <PriceAmount $loading={isCalculating}>{isCalculating ? '...' : formatUahDisplay(pricingResult?.total)}</PriceAmount>
                 </BreakdownTotal>
               </PriceBreakdown>
             ) : (
               <>
                 <PriceLabel>{t('summary.priceLabel')}</PriceLabel>
-                <PriceAmount $muted={!hasApplicationMethod}>{hasApplicationMethod ? '— ₴' : t('summary.priceUnavailable')}</PriceAmount>
+                <PriceAmount $muted={!hasApplicationMethod} $loading={isCalculating}>
+                  {!hasApplicationMethod ? t('summary.priceUnavailable') : isCalculating ? '...' : formatUahDisplay(pricingResult?.total)}
+                </PriceAmount>
               </>
             )}
+
+            {hasApplicationMethod && isCalculating && <PriceStatus>{t('summary.calculating')}</PriceStatus>}
+            {hasApplicationMethod && calcError && !isCalculating && <PriceError>{t('summary.calcError')}</PriceError>}
+
+            {hasApplicationMethod && pricingResult && !isCalculating && (
+              <DetailsWrap>
+                <BreakdownToggle type="button" aria-expanded={breakdownOpen} onClick={() => setBreakdownOpen((prev) => !prev)}>
+                  <span>{breakdownOpen ? t('summary.hideBreakdown') : t('summary.showBreakdown')}</span>
+                  {breakdownOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+                </BreakdownToggle>
+                {breakdownOpen && (
+                  <DetailsList>
+                    {(pricingResult.breakdown || []).map((item) => (
+                      <DetailsRow key={item.key}>
+                        <span>{t(`summary.breakdown.${item.key}`)}</span>
+                        <strong>{formatUahDisplay(item.amountUah)}</strong>
+                      </DetailsRow>
+                    ))}
+                    {(pricingResult.cliches || []).map((cliche) => (
+                      <DetailsRow key={`cliche-${cliche.key}`}>
+                        <span>{t(`summary.breakdown.${clicheLabelKeyMap[cliche.key]}`, { w: cliche.widthCm, h: cliche.heightCm })}</span>
+                        <strong>{formatUahDisplay(cliche.amountUah)}</strong>
+                      </DetailsRow>
+                    ))}
+                  </DetailsList>
+                )}
+              </DetailsWrap>
+            )}
+
             {hasApplicationMethod && (
               <ScheduleWrap>
                 <ReadinessRow>
@@ -1083,6 +1420,18 @@ const DesignerBusinessCardsCalculator = ({ onOrder }) => {
           </OrderActionButton>
         </PriceBar>
       </SummaryCard>
+
+      <ModalSlider
+        isOpen={galleryModal.isOpen}
+        images={galleryModal.images}
+        currentIndex={galleryModal.currentIndex}
+        categoryTitle={galleryModal.categoryTitle}
+        imageTitle={galleryModal.items[galleryModal.currentIndex]?.name || ''}
+        imageAlt={`${galleryModal.categoryTitle} — ${galleryModal.items[galleryModal.currentIndex]?.name || ''}`}
+        onClose={handleClosePaperGallery}
+        onPrev={handlePrevPaperGallery}
+        onNext={handleNextPaperGallery}
+      />
     </CalculatorShell>
   );
 };
@@ -1250,7 +1599,7 @@ const PreviewCard = styled.div`
   }
 `;
 
-const PreviewFrame = styled.div`
+const previewFrameStyles = css`
   position: relative;
   width: 100%;
   aspect-ratio: ${({ $hasImage }) => ($hasImage ? '4 / 3' : '1 / 1')};
@@ -1267,12 +1616,63 @@ const PreviewFrame = styled.div`
   }
 `;
 
+const PreviewFrame = styled.div`
+  ${previewFrameStyles}
+`;
+
+const PreviewZoomHint = styled.span`
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(15, 17, 22, 0.65);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity var(--transitionDuration) ease,
+    transform var(--transitionDuration) ease;
+  pointer-events: none;
+`;
+
 const PreviewImg = styled.img`
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
   display: block;
+  transition: transform 0.25s ease;
+`;
+
+const PreviewFrameButton = styled.button`
+  ${previewFrameStyles}
+  padding: 0;
+  display: block;
+  cursor: pointer;
+  transition: border-color var(--transitionDuration) ease;
+
+  &:hover {
+    border-color: var(--secondaryColor);
+  }
+
+  &:hover ${PreviewImg} {
+    transform: scale(1.04);
+  }
+
+  &:hover ${PreviewZoomHint}, &:focus-visible ${PreviewZoomHint} {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--secondaryColor);
+    outline-offset: 2px;
+  }
 `;
 
 const TextureTint = styled.div`
@@ -1470,21 +1870,130 @@ const RestrictionHint = styled.p`
   color: var(--mutedColor);
 `;
 
-const SelectWithSwatch = styled.div`
+const ColorSelectWrap = styled.div`
   position: relative;
-  display: flex;
-  align-items: center;
+  width: 100%;
 `;
 
-const SwatchPreview = styled.span`
+const ColorSelectTrigger = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: inherit;
+  font-size: 0.96rem;
+  font-weight: 500;
+  padding: 11px 14px;
+  color: var(--mainColor);
+  background: var(--surfaceElevated);
+  border: 1px solid ${({ $open }) => ($open ? 'var(--secondaryColor)' : 'var(--borderSubtle)')};
+  border-radius: var(--borderRadius);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--transitionDuration) ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--secondaryColor);
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--secondaryColor);
+    box-shadow: 0 0 0 2px rgba(212, 163, 115, 0.2);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+`;
+
+const ColorTriggerContent = styled.span`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+`;
+
+const ColorTriggerText = styled.span`
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const ChevronWrap = styled.span`
+  display: inline-flex;
+  align-items: center;
+  color: var(--mutedColor);
+  flex-shrink: 0;
+  transform: ${({ $open }) => ($open ? 'rotate(180deg)' : 'rotate(0deg)')};
+  transition: transform var(--transitionDuration) ease;
+`;
+
+const ColorDropdown = styled.div`
   position: absolute;
-  left: 14px;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surfaceBg);
+  border: 1px solid var(--borderSubtle);
+  border-radius: var(--borderRadius);
+  box-shadow: var(--darkShadow);
+`;
+
+const ColorOptionItem = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: ${({ $selected }) => ($selected ? 700 : 500)};
+  text-align: left;
+  cursor: pointer;
+  color: var(--mainColor);
+  background: ${({ $active, $selected }) => ($active || $selected ? 'var(--surfaceElevated)' : 'transparent')};
+  transition: background var(--transitionDuration) ease;
+
+  &:hover {
+    background: var(--surfaceElevated);
+  }
+`;
+
+const OptionSwatchDot = styled.span`
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 1px solid var(--borderSubtle);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-  pointer-events: none;
+  flex-shrink: 0;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+`;
+
+const OptionLabel = styled.span`
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const OptionCheck = styled.span`
+  display: inline-flex;
+  align-items: center;
+  color: var(--secondaryColor);
+  flex-shrink: 0;
 `;
 
 const SelectField = styled.select`
@@ -1493,7 +2002,6 @@ const SelectField = styled.select`
   font-size: 0.96rem;
   font-weight: 500;
   padding: 12px 14px;
-  padding-left: ${({ $hasSwatch }) => ($hasSwatch ? '40px' : '14px')};
   color: var(--mainColor);
   background: var(--surfaceElevated);
   border: 1px solid var(--borderSubtle);
@@ -1786,7 +2294,76 @@ const PriceAmount = styled.div`
   font-size: ${({ $muted }) => ($muted ? '1.35rem' : '2.2rem')};
   font-weight: 800;
   line-height: 1.2;
+  opacity: ${({ $loading }) => ($loading ? 0.6 : 1)};
+  transition: opacity var(--transitionDuration) ease;
   color: ${({ $muted }) => ($muted ? 'var(--mutedColor)' : 'var(--secondaryColor)')};
+`;
+
+const PriceStatus = styled.span`
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--mutedColor);
+`;
+
+const PriceError = styled.span`
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #dc2626;
+`;
+
+const DetailsWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+`;
+
+const BreakdownToggle = styled.button`
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--secondaryColor);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`;
+
+const DetailsList = styled.div`
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: var(--borderRadius);
+  background: var(--surfaceBg);
+  border: 1px solid var(--borderSubtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+`;
+
+const DetailsRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 0.86rem;
+  color: var(--mutedColor);
+
+  strong {
+    font-weight: 700;
+    color: var(--mainColor);
+    white-space: nowrap;
+  }
 `;
 
 const ScheduleWrap = styled.div`
