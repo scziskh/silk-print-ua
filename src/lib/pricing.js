@@ -315,8 +315,8 @@ export function calculateClicheSinglePrice({ cliche, widthCm, heightCm, eurRate,
   const safePrep = Number.isFinite(preparationEur) ? preparationEur : 0;
   const safeShipping = Number.isFinite(shippingUah) ? shippingUah : DEFAULT_CLICHE_SHIPPING_UAH;
 
-  // (cliche[price] * (width + 1) * (height + 1) * coefficient + cliche[preparation]) * eurRate + shippingUah
-  const rawUah = (priceEur * (safeW + 1) * (safeH + 1) * coefficient + safePrep) * eurRate + safeShipping;
+  // (cliche[price] * (width + 2) * (height + 2) * coefficient + cliche[preparation]) * eurRate + shippingUah
+  const rawUah = (priceEur * (safeW + 2) * (safeH + 2) * coefficient + safePrep) * eurRate + safeShipping;
   const calculatedUah = Math.ceil(rawUah);
   const finalPriceUah = Number.isFinite(minPrice) && calculatedUah < minPrice ? Math.ceil(minPrice) : calculatedUah;
 
@@ -395,17 +395,17 @@ export function calculateBusinessCardsOrderPrice({ form, resolvedLayers, pricing
     }
   }
 
-  // 4. Шелкография (цена за 100 шт., каждая сторона и каждый цвет отдельно, * (quantity / 100) * 1.36)
+  // 4. Шелкография (цена за 100 шт., сумма цветов стороны 1 и 2, * (quantity / 100) * 1.36)
   const silkSide1 = Number(form?.silkSide1) || 0;
   const silkSide2 = Number(form?.silkSide2) || 0;
-  if (silkSide1 > 0 || silkSide2 > 0) {
+  const totalSilkColors = silkSide1 + silkSide2;
+  if (totalSilkColors > 0) {
     const silkTier = bc?.['silk-screen-printing']?.[tierQtyKey];
-    const side1Eur = calculateSilkScreenSideEur(silkTier, silkSide1);
-    const side2Eur = calculateSilkScreenSideEur(silkTier, silkSide2);
-    if (side1Eur === null || side2Eur === null) {
+    const totalSilkEur = calculateSilkScreenSideEur(silkTier, totalSilkColors);
+    if (totalSilkEur === null) {
       pushMissing(`silk-screen-printing.${tierQtyKey}`);
     } else {
-      const silkUah = Math.ceil((side1Eur + side2Eur) * hundreds * eurRate * SERVICE_PRICE_MULTIPLIER);
+      const silkUah = Math.ceil(totalSilkEur * hundreds * eurRate * SERVICE_PRICE_MULTIPLIER);
       breakdown.push({ key: 'silkScreen', amountUah: silkUah, multiplier: SERVICE_PRICE_MULTIPLIER });
     }
   }

@@ -49,7 +49,7 @@ const STAMPING_LIMITS = {
 
 const LAYERING_OPTIONS = ['none', '2_layers', '3_layers'];
 const SIDE_OPTIONS = ['none', '1_side', '2_sides'];
-const INK_COUNTS = [0, 1, 2, 3, 4, 5];
+const INK_COUNTS = [0, 1, 2, 3, 4];
 const DIE_CUTTING_OPTIONS = ['none', 'rounded', 'custom'];
 const EDGE_PAINTING_OPTIONS = ['none', 'painted'];
 const QUANTITY_PRESETS = [100, 200, 500, 1000];

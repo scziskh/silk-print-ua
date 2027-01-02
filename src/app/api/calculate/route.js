@@ -157,8 +157,8 @@ export async function POST(request) {
   const requestedUv = ALLOWED_SIDES.has(body.uvVarnish) ? body.uvVarnish : 'none';
   const uvVarnish = !isUvAllowed ? 'none' : requestedUv === '2_sides' && !isUvTwoSidesAllowed ? '1_side' : requestedUv;
 
-  const requestedSilk1 = clampInt(body.silkSide1, 0, 5, 0);
-  const requestedSilk2 = clampInt(body.silkSide2, 0, 5, 0);
+  const requestedSilk1 = clampInt(body.silkSide1, 0, 4, 0);
+  const requestedSilk2 = clampInt(body.silkSide2, 0, 4, 0);
   const rawQuantity = clampInt(body.quantity, 100, 10000, 100);
   const quantity = Math.max(100, Math.min(10000, Math.round(rawQuantity / 100) * 100));
 
